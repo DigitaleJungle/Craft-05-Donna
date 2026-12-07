@@ -5,6 +5,7 @@ use verbb\formie\conditions\ConditionVisibility;
 use verbb\formie\elements\Submission;
 use verbb\formie\fields\definitions\FieldClientRenderedChildren;
 use verbb\formie\fields\definitions\FieldValueType;
+use verbb\formie\helpers\StringHelper;
 use verbb\formie\helpers\ValidationHelper;
 use verbb\formie\models\IntegrationField;
 
@@ -38,6 +39,7 @@ abstract class ContainerParentField extends ParentField implements ParentFieldIn
         if (!is_array($incoming) || $incoming === []) {
             return $incoming;
         }
+
         $previous = $this->nestedValueParts($previous);
         $result = [];
 
@@ -48,12 +50,14 @@ abstract class ContainerParentField extends ParentField implements ParentFieldIn
                 ? $field->mergePartialRequestValue($prior, $incoming[$key])
                 : $prior;
         }
+
         return $result;
     }
 
     public function normalizeValueFromRequest(mixed $value, ?ElementInterface $element): mixed
     {
         $parts = $this->projectChildValues($value, $element, fn($field, $child) => $field->normalizeValueFromRequest($child, $element));
+
         return $this->normalizeValue($parts, $element);
     }
 
@@ -69,6 +73,7 @@ abstract class ContainerParentField extends ParentField implements ParentFieldIn
         if (!is_array($value)) {
             return $value;
         }
+
         return $this->projectChildValues($value, null, fn($field, $child) => $field->decodeValueFromStorage($child));
     }
 
@@ -182,10 +187,12 @@ abstract class ContainerParentField extends ParentField implements ParentFieldIn
                 if ($field->getIsCosmetic()) {
                     continue;
                 }
+
                 $child = $row[$field->uid] ?? $row[$field->handle] ?? null;
                 $result[$rowKey][$field->handle] = $project($field, $child);
             }
         }
+
         return $result[0] ?? [];
     }
 
@@ -221,6 +228,12 @@ abstract class ContainerParentField extends ParentField implements ParentFieldIn
     protected function defineValueAsData(mixed $value, ElementInterface $element = null): mixed
     {
         return $this->projectChildValues($value, $element, fn($field, $child) => $field->getValueAsData($field->normalizeFieldValue($child, $element), $element));
+    }
+
+    protected function defineValueForMcp(mixed $value, ElementInterface $element = null): mixed
+    {
+        // Children keep their own MCP projection, so masked and element values stay that way when nested.
+        return $this->projectChildValues($value, $element, fn($field, $child) => $field->getValueForMcp($field->normalizeFieldValue($child, $element), $element));
     }
 
     protected function defineValueForReport(mixed $value, ?ElementInterface $element = null, bool $useOptionLabels = true): mixed
@@ -300,9 +313,15 @@ abstract class ContainerParentField extends ParentField implements ParentFieldIn
             $parts = $this->nestedValueParts($value);
             $subValue = $field->normalizeFieldValue($parts[$field->handle] ?? $parts[$field->uid] ?? null, $element);
             $summary = $field->getValueForSummary($subValue, $element);
+
+            // A field can opt out of summaries.
+            if ($summary === false || $summary === null) {
+                continue;
+            }
+
             $summaryHtml = $summary instanceof Markup ? (string)$summary : Html::encode((string)$summary);
 
-            $values .= Html::tag('strong', $field->label) . ' ' . $summaryHtml . Html::tag('br');
+            $values .= Html::tag('strong', StringHelper::cleanString((string)$field->label)) . ' ' . $summaryHtml . Html::tag('br');
         }
 
         return Template::raw($values);

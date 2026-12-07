@@ -11,6 +11,7 @@ use verbb\formie\helpers\DeliveryAttempt;
 use verbb\formie\helpers\DeliveryDiagnostics;
 use verbb\formie\helpers\References;
 use verbb\formie\helpers\StringHelper;
+use verbb\formie\helpers\SystemMessageHelper;
 use verbb\formie\jobs\DeliveryJobInterface;
 use verbb\formie\models\EmailPreviewAsset;
 use verbb\formie\models\Notification;
@@ -34,6 +35,7 @@ use Throwable;
 
 use Html2Text\Html2Text;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
+use Symfony\Component\Mime\Header\MailboxListHeader;
 
 class Emails extends Component
 {
@@ -464,6 +466,8 @@ class Emails extends Component
                 return ['error' => $error];
             }
 
+            $this->_removeDuplicateRecipients($newEmail);
+
             if ($queueJob instanceof DeliveryJobInterface) {
                 Formie::$plugin->getDeliveryAttempts()->checkpoint($queueJob->getDeliveryAttemptUid(), 'email-prepared', [
                     'notificationId' => $notification->id,
@@ -576,7 +580,7 @@ class Emails extends Component
         $renderVariables = compact('notification', 'submission', 'form', 'emailResponse');
 
         // `json_encode` isn't allowed in Craft's Twig sandbox, so messages get the JSON ready-made.
-        $renderVariables['emailResponseJson'] = (string)json_encode($emailResponse, JSON_PARTIAL_OUTPUT_ON_ERROR);
+        $renderVariables['emailResponseJson'] = SystemMessageHelper::text((string)json_encode($emailResponse, JSON_PARTIAL_OUTPUT_ON_ERROR));
 
         $recipients = $settings->getFailAlertRecipients();
 
@@ -724,6 +728,45 @@ class Emails extends Component
         $emailsEnv = array_filter($emailsEnv);
 
         return array_values($emailsEnv);
+    }
+
+    private function _removeDuplicateRecipients(Message $email): void
+    {
+        // Symfony Mailer passes every To, Cc and Bcc address to the transport, so an address in two lists,
+        // such as a conditional recipient also in Cc, is sent twice and some providers reject the message.
+        // Keep each address once, in the first list it appears in, ignoring case.
+        $symfonyEmail = $email->getSymfonyEmail();
+        $headers = $symfonyEmail->getHeaders();
+        $seen = [];
+
+        foreach (['To', 'Cc', 'Bcc'] as $name) {
+            $header = $headers->get($name);
+
+            if (!$header instanceof MailboxListHeader) {
+                continue;
+            }
+
+            $addresses = [];
+
+            foreach ($header->getAddresses() as $address) {
+                $key = strtolower($address->getAddress());
+
+                if (!isset($seen[$key])) {
+                    $seen[$key] = true;
+                    $addresses[] = $address;
+                }
+            }
+
+            if (count($addresses) === count($header->getAddresses())) {
+                continue;
+            }
+
+            if ($addresses) {
+                $header->setAddresses($addresses);
+            } else {
+                $headers->remove($name);
+            }
+        }
     }
 
     private function _getAssetsForSubmission(Submission $submission): array

@@ -1,0 +1,35 @@
+defaultPlacement: end
+enableVersioning: true
+entryTypes:
+  -
+    uid: 09fa7be5-d809-4e51-ac59-99c10c7fd776 # Pagina
+handle: page
+maxAuthors: 1
+minAuthors: 1
+name: Pagina
+previewTargets:
+  -
+    label: 'Primary entry page'
+    refresh: '1'
+    urlFormat: '{url}'
+propagationMethod: custom
+siteSettings:
+  ab857b30-7e5f-4d9c-a740-ac6d15843b29: # Nederlands
+    enabledByDefault: true
+    hasUrls: true
+    template: pages/content.twig
+    uriFormat: '{slug}'
+  d4ecdb56-3a81-4556-9fa7-7b28a2ff0918: # Engels
+    enabledByDefault: true
+    hasUrls: true
+    template: pages/content.twig
+    uriFormat: '{slug}'
+  ea4dcda8-1c8d-48aa-905c-4a55180e3f95: # Frans
+    enabledByDefault: true
+    hasUrls: true
+    template: pages/content.twig
+    uriFormat: '{slug}'
+structure:
+  maxLevels: null
+  uid: f962b323-9c0e-445f-b2b8-cf50b73bc86d
+type: structure

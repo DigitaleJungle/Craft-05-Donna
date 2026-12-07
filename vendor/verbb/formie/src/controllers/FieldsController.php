@@ -4,15 +4,19 @@ namespace verbb\formie\controllers;
 use verbb\formie\Formie;
 use verbb\formie\base\ElementField;
 use verbb\formie\elements\Submission;
+use verbb\formie\fields\Entries;
 use verbb\formie\fields\Payment;
 use verbb\formie\fields\Summary;
+use verbb\formie\helpers\BrowserRequestProfile;
 use verbb\formie\helpers\CalculationsHelper;
+use verbb\formie\helpers\CrossOriginRequestHelper;
 use verbb\formie\helpers\FieldAccess;
 use verbb\formie\helpers\SchemaHelper;
 use verbb\formie\helpers\SignatureAccess;
 use verbb\formie\options\OptionSourceFieldInterface;
 
 use Craft;
+use craft\helpers\Component;
 use craft\web\Controller;
 
 use yii\web\BadRequestHttpException;
@@ -33,6 +37,23 @@ class FieldsController extends Controller
 
     public function beforeAction($action): bool
     {
+        // A Summary field refreshes from the form's page, which can be another allowed origin.
+        if ($action->id === 'get-summary-html') {
+            $profile = BrowserRequestProfile::enter();
+            CrossOriginRequestHelper::applyHeaders($this->request, $this->response, ['POST', 'OPTIONS']);
+
+            if ($this->request->getIsOptions()) {
+                $this->response->setStatusCode(204);
+
+                return false;
+            }
+
+            // That profile sends no cookies, and the summary access token grants the read.
+            if ($profile === BrowserRequestProfile::CROSS_ORIGIN) {
+                $this->enableCsrfValidation = false;
+            }
+        }
+
         if (!in_array($action->id, ['get-summary-html', 'get-signature-image'], true)) {
             $this->requireLogin();
             $this->requirePermission('formie-accessForms');
@@ -60,7 +81,7 @@ class FieldsController extends Controller
             return [
                 'id' => $element->id,
                 'siteId' => $element->siteId,
-                'label' => $element->title,
+                'label' => $element->getUiLabel(),
                 'url' => $element->cpEditUrl,
                 'status' => $element->status,
                 'elementType' => get_class($element),
@@ -83,6 +104,12 @@ class FieldsController extends Controller
 
             if (!$field instanceof ElementField) {
                 throw new BadRequestHttpException('Invalid element field type.');
+            }
+
+            $field = clone $field;
+
+            if ($field instanceof Entries) {
+                $field->sourceSiteUid = $fieldSettings['sourceSiteUid'] ?? null;
             }
 
             $field->sources = $fieldSettings['sources'] ?? [];
@@ -401,6 +428,7 @@ class FieldsController extends Controller
     public function actionGetSummaryHtml(): string
     {
         $this->requirePostRequest();
+
         $context = $this->_resolveFieldAccessContext((string)$this->request->getParam('accessToken', ''));
 
         if (!$context) {
@@ -504,8 +532,9 @@ class FieldsController extends Controller
             throw new BadRequestHttpException('Invalid option source field type.');
         }
 
+        // These are the builder's posted settings, so they never configure behaviours or event handlers.
         /** @var OptionSourceFieldInterface $field */
-        $field = new $fieldType($fieldSettings);
+        $field = new $fieldType(Component::cleanseConfig($fieldSettings));
 
         return $field;
     }

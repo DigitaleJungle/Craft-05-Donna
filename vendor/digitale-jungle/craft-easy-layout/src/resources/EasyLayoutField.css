@@ -1,0 +1,26 @@
+.easy-layout-grid  {
+    min-height: 100px;
+    background: var(--secondary-pane-bg);
+    border-radius: 5px;
+    margin-bottom: 10px;
+    padding:5px;
+}
+
+.easy-layout-type-chips {
+    display:flex;
+    gap:.5rem;
+    flex-wrap:wrap;
+    align-items:center;
+    padding-top:5px;
+}
+
+.easy-layout-type-chips .easy-layout-paste-btn {
+    min-height:29px;
+    padding:0 10px;
+    font-size:12px;
+}
+
+/* gridstack's own rule (.grid-stack > .grid-stack-item > .grid-stack-item-content) outranks a 2-class selector; !important is needed to beat it */
+.easy-layout-grid .grid-stack-item-content {
+    overflow-y: hidden !important;
+}

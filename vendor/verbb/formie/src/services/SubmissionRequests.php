@@ -909,7 +909,7 @@ class SubmissionRequests extends Component
         $notice = null;
         $error = null;
 
-        $notice = $response->outcome->data['completion']['message'] ?? null;
+        $notice = $response->outcome->data['completion']['message'] ?? $response->outcome->data['revisionMessage'] ?? null;
 
         if ($submitAction === 'save' && $response->success) {
             $notice = Craft::t('formie', 'Your progress has been saved.');
@@ -988,6 +988,8 @@ class SubmissionRequests extends Component
             'completion' => $response->outcome->data['completion'] ?? null,
             'redirect' => $response->outcome->data['redirect'] ?? null,
             'clientEvents' => $clientEvents,
+            // Field-scoped access for Summary fields, as server-rendered responses issue after an accepted save.
+            'summaryTokens' => $response->getSummaryTokens(),
         ], $this->_resolvePaymentSubmitResultFields($response), $savePayload));
     }
 

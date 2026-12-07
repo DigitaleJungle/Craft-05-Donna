@@ -7,13 +7,16 @@ use verbb\formie\base\ParentFieldInterface;
 use verbb\formie\elements\Form;
 use verbb\formie\events\StencilEvent;
 use verbb\formie\helpers\ArrayHelper;
+use verbb\formie\helpers\FormSerializer;
 use verbb\formie\helpers\StringHelper;
 use verbb\formie\helpers\Table;
 use verbb\formie\models\Stencil;
+use verbb\formie\models\StencilData;
 use verbb\formie\records\Stencil as StencilRecord;
 
 use Craft;
 use craft\db\Query;
+use craft\elements\Entry;
 use craft\events\ConfigEvent;
 use craft\helpers\Db;
 use craft\helpers\ProjectConfig as ProjectConfigHelper;
@@ -220,46 +223,53 @@ class Stencils extends Component
 
     public function populateTranslationBundlesFromForm(Stencil $stencil, Form $form): void
     {
-        $siteOverrides = Formie::$plugin->getFormSiteOverrides();
-
-        if (!$siteOverrides->isEnabled() || !$form->id) {
-            return;
-        }
-
-        $rootOverrides = $siteOverrides->getAllOverrides((int)$form->id);
-        $fieldOverrides = Formie::$plugin->getFieldSiteOverrides()->getAllForForm($form);
-        $fieldReferences = array_flip($this->_buildFieldReferenceMap($form));
         $translations = [];
 
-        foreach (array_unique([...array_keys($rootOverrides), ...array_keys($fieldOverrides)]) as $siteId) {
-            $site = Craft::$app->getSites()->getSiteById((int)$siteId);
-
-            if (!$site) {
-                continue;
-            }
-
-            $bundle = $rootOverrides[$siteId] ?? [];
+        foreach ($this->_getTranslationBundlesFromForm($form) as $siteUid => $bundle) {
             unset($bundle['title']);
-            $portableFields = [];
-
-            foreach ($fieldOverrides[$siteId] ?? [] as $fieldId => $override) {
-                $reference = $fieldReferences[(int)$fieldId] ?? null;
-
-                if ($reference && is_array($override)) {
-                    $portableFields[$reference] = $override;
-                }
-            }
-
-            if ($portableFields !== []) {
-                $bundle['fieldOverrides'] = $portableFields;
-            }
 
             if ($bundle !== []) {
-                $translations[$site->uid] = $bundle;
+                $translations[$siteUid] = $bundle;
             }
         }
 
         $stencil->data->translations = $translations;
+    }
+
+    public function getCopyTranslationBundles(Form $form): array
+    {
+        $translations = [];
+
+        foreach ($this->_getTranslationBundlesFromForm($form) as $siteUid => $bundle) {
+            $translations[$siteUid] = $this->_copyBundleTitle($bundle, $this->_getSiteByUid((string)$siteUid));
+        }
+
+        return $translations;
+    }
+
+    public function materializeTranslationsForCopy(Form $source, Form $copy, int $siteId, array $translations): void
+    {
+        $site = Craft::$app->getSites()->getSiteById($siteId);
+
+        if (!$site || !$copy->id || !Formie::$plugin->getFormSiteOverrides()->isEnabled()) {
+            return;
+        }
+
+        $bundle = $this->_getPortableBuilderTranslations($source, $translations);
+
+        // Unsaved builder translations still use the source layout identities.
+        $serializer = new FormSerializer();
+        $serializer->remaps = $copy->layoutSaveContext?->remaps ?? [];
+        $serializer->remap($bundle);
+
+        $copy->setPendingStencilTranslations([$site->uid => $this->_copyBundleTitle($bundle, $site)]);
+        $this->materializeTranslationsForForm($copy);
+    }
+
+    public function populateTranslationBundleFromBuilder(Stencil $stencil, Form $form, int $siteId, array $translations): void
+    {
+        // The stencil keeps the form's layout identities, so only field definition IDs need a portable key.
+        $this->saveTranslationBundle($stencil, $siteId, $this->_getPortableBuilderTranslations($form, $translations));
     }
 
     public function materializeTranslationsForForm(Form $form): void
@@ -374,6 +384,7 @@ class Stencils extends Component
         $projectConfig = Craft::$app->getProjectConfig();
         $formTemplates = $projectConfig->get(FormTemplates::CONFIG_TEMPLATES_KEY, true) ?? [];
         $emailTemplates = $projectConfig->get(EmailTemplates::CONFIG_TEMPLATES_KEY, true) ?? [];
+        $pdfTemplates = $projectConfig->get(PdfTemplates::CONFIG_TEMPLATES_KEY, true) ?? [];
         $statuses = $projectConfig->get(SubmissionStatuses::CONFIG_SUBMISSION_STATUSES_KEY, true) ?? [];
 
         foreach ($formTemplates as $formTemplateUid => $formTemplateData) {
@@ -382,6 +393,15 @@ class Stencils extends Component
 
         foreach ($emailTemplates as $emailTemplateUid => $emailTemplateData) {
             $projectConfig->processConfigChanges(EmailTemplates::CONFIG_TEMPLATES_KEY . '.' . $emailTemplateUid);
+        }
+
+        foreach ($pdfTemplates as $pdfTemplateUid => $pdfTemplateData) {
+            $projectConfig->processConfigChanges(PdfTemplates::CONFIG_TEMPLATES_KEY . '.' . $pdfTemplateUid);
+        }
+
+        // Materialise portable references locally, retaining old ID-only configurations.
+        foreach ($data['data']['notifications'] ?? [] as $key => $notification) {
+            $data['data']['notifications'][$key] = StencilData::materializeNotificationTemplates($notification);
         }
 
         foreach ($statuses as $statusUid => $statusData) {
@@ -400,6 +420,7 @@ class Stencils extends Component
             $stencilRecord->scope = self::SCOPE_PROJECT;
 
             $redirectEntryUid = $data['redirectEntry'] ?? $data['submitActionEntry'] ?? null;
+            $redirectEntrySiteUid = $data['redirectEntrySite'] ?? null;
             $defaultStatusUid = $data['defaultStatus'] ?? null;
             $templateUid = $data['template'] ?? null;
 
@@ -412,11 +433,16 @@ class Stencils extends Component
             }
 
             if ($redirectEntryUid) {
-                $redirectEntry = Craft::$app->getElements()->getElementByUid($redirectEntryUid);
+                $redirectEntrySite = $redirectEntrySiteUid ? $this->_getSiteByUid((string)$redirectEntrySiteUid) : null;
+                $redirectEntry = Craft::$app->getElements()->getElementByUid($redirectEntryUid, Entry::class, $redirectEntrySite->id ?? '*');
 
                 if ($redirectEntry) {
                     $stencilRecord->redirectEntryId = $redirectEntry->id;
+                    $stencilRecord->redirectEntrySiteId = $redirectEntrySite?->id;
                 }
+            } else {
+                $stencilRecord->redirectEntryId = null;
+                $stencilRecord->redirectEntrySiteId = null;
             }
 
             if ($templateUid) {
@@ -425,6 +451,8 @@ class Stencils extends Component
                 if ($template) {
                     $stencilRecord->templateId = $template->id;
                 }
+            } else {
+                $stencilRecord->templateId = null;
             }
 
             if ($wasTrashed = (bool)$stencilRecord->dateDeleted) {
@@ -436,6 +464,7 @@ class Stencils extends Component
             $transaction->commit();
         } catch (Throwable $e) {
             $transaction->rollBack();
+
             throw $e;
         }
 
@@ -506,6 +535,7 @@ class Stencils extends Component
             $transaction->commit();
         } catch (Throwable $e) {
             $transaction->rollBack();
+
             throw $e;
         }
 
@@ -554,6 +584,72 @@ class Stencils extends Component
         }
 
         return [$overrides, $fieldOverrides];
+    }
+
+    private function _getTranslationBundlesFromForm(Form $form): array
+    {
+        $siteOverrides = Formie::$plugin->getFormSiteOverrides();
+
+        if (!$siteOverrides->isEnabled() || !$form->id) {
+            return [];
+        }
+
+        $rootOverrides = $siteOverrides->getAllOverrides((int)$form->id);
+        $fieldOverrides = Formie::$plugin->getFieldSiteOverrides()->getAllForForm($form);
+        $fieldReferences = array_flip($this->_buildFieldReferenceMap($form));
+        $translations = [];
+
+        foreach (array_unique([...array_keys($rootOverrides), ...array_keys($fieldOverrides)]) as $siteId) {
+            $site = Craft::$app->getSites()->getSiteById((int)$siteId);
+
+            if (!$site) {
+                continue;
+            }
+
+            $bundle = $this->_getPortableTranslationBundle($rootOverrides[$siteId] ?? [], $fieldOverrides[$siteId] ?? [], $fieldReferences);
+
+            if ($bundle !== []) {
+                $translations[$site->uid] = $bundle;
+            }
+        }
+
+        return $translations;
+    }
+
+    private function _getPortableBuilderTranslations(Form $form, array $translations): array
+    {
+        $fieldOverrides = is_array($translations['fieldOverrides'] ?? null) ? $translations['fieldOverrides'] : [];
+        unset($translations['fields'], $translations['fieldOverrides']);
+
+        return $this->_getPortableTranslationBundle($translations, $fieldOverrides, array_flip($this->_buildFieldReferenceMap($form)));
+    }
+
+    private function _getPortableTranslationBundle(array $bundle, array $fieldOverrides, array $fieldReferences): array
+    {
+        $portableFields = [];
+
+        foreach ($fieldOverrides as $fieldId => $override) {
+            $reference = $fieldReferences[(int)$fieldId] ?? null;
+
+            if ($reference && is_array($override)) {
+                $portableFields[$reference] = $override;
+            }
+        }
+
+        if ($portableFields !== []) {
+            $bundle['fieldOverrides'] = $portableFields;
+        }
+
+        return $bundle;
+    }
+
+    private function _copyBundleTitle(array $bundle, ?Site $site): array
+    {
+        if (isset($bundle['title']) && is_string($bundle['title']) && $bundle['title'] !== '') {
+            $bundle['title'] = Craft::t('formie', '{title} Copy', ['title' => $bundle['title']], $site?->language);
+        }
+
+        return $bundle;
     }
 
     private function _buildFieldReferenceMap(Form $form): array
@@ -671,14 +767,9 @@ class Stencils extends Component
                 $stencilRecord->templateId = $stencil->templateId;
             }
 
-            if ($redirectEntryUid = $config['redirectEntry'] ?? $config['submitActionEntry'] ?? null) {
-                $redirectEntry = Craft::$app->getElements()->getElementByUid($redirectEntryUid);
-                $stencilRecord->redirectEntryId = $redirectEntry?->id;
-                $stencilRecord->redirectEntrySiteId = $redirectEntry?->siteId;
-            } else {
-                $stencilRecord->redirectEntryId = $stencil->redirectEntryId;
-                $stencilRecord->redirectEntrySiteId = $stencil->redirectEntrySiteId;
-            }
+            // Instance stencils keep local IDs, so the chosen entry site isn't swapped for the current site.
+            $stencilRecord->redirectEntryId = $stencil->redirectEntryId;
+            $stencilRecord->redirectEntrySiteId = $stencil->redirectEntrySiteId;
 
             $stencilRecord->save(false);
 
@@ -688,6 +779,7 @@ class Stencils extends Component
             $transaction->commit();
         } catch (Throwable $e) {
             $transaction->rollBack();
+
             throw $e;
         }
 
@@ -720,6 +812,7 @@ class Stencils extends Component
             $transaction->commit();
         } catch (Throwable $e) {
             $transaction->rollBack();
+
             throw $e;
         }
 

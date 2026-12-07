@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.0.24 - 2026-11-29
+
+### Added
+- Add the shared server half of a plugin's website data API under `verbb\base\api`, from Comments 4: `BaseApiController` for `<handle>/api/*` actions (public reads anyone can cache, viewer reads, signed-in requests, server-to-server requests and writes), `Api` for the API version and its headers, error codes and their JSON, per-address rate limits, `operationId` replay and signed cursors, and `SignIn`, `RequestProfile`, `AllowedOrigin` and `MemberTokens` for the sign-in tiers, guest session tokens and member tokens used by front ends on other sites.
+
+## 3.0.23 - 2026-11-27
+
+### Added
+- Add `verbb\base\helpers\EnvironmentSettings`, which checks whether someone who isn’t an admin can save settings that refer to environment variables or change where a connection sends its credentials.
+
 ## 3.0.22 - 2026-11-17
 
 ### Added

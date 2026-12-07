@@ -27,12 +27,14 @@ use justinholt\freenav\gql\interfaces\NodeInterface;
 use justinholt\freenav\gql\queries\NodeQuery as GqlNodeQuery;
 use justinholt\freenav\models\Settings;
 use justinholt\freenav\services\Breadcrumbs;
+use justinholt\freenav\services\GeneratedNodes;
 use justinholt\freenav\services\MenuCache;
 use justinholt\freenav\services\Menus;
 use justinholt\freenav\services\MenuTransfer;
 use justinholt\freenav\services\Nodes;
 use justinholt\freenav\services\NodeTypes;
 use justinholt\freenav\services\Renderer;
+use justinholt\freenav\services\SectionImporter;
 use justinholt\freenav\variables\FreeNavVariable;
 use yii\base\Event;
 
@@ -43,12 +45,14 @@ use yii\base\Event;
  * @property-read Renderer $renderer
  * @property-read Breadcrumbs $breadcrumbs
  * @property-read MenuCache $menuCache
+ * @property-read GeneratedNodes $generatedNodes
  * @property-read MenuTransfer $menuTransfer
+ * @property-read SectionImporter $sectionImporter
  * @method Settings getSettings()
  */
 class FreeNav extends Plugin
 {
-    public string $schemaVersion = '1.0.1';
+    public string $schemaVersion = '1.0.3';
     public bool $hasCpSettings = true;
     public bool $hasCpSection = true;
 
@@ -63,6 +67,8 @@ class FreeNav extends Plugin
                 'breadcrumbs' => Breadcrumbs::class,
                 'menuCache' => MenuCache::class,
                 'menuTransfer' => MenuTransfer::class,
+                'sectionImporter' => SectionImporter::class,
+                'generatedNodes' => GeneratedNodes::class,
             ],
         ];
     }
@@ -82,6 +88,11 @@ class FreeNav extends Plugin
         return $this->get('menuTransfer');
     }
 
+    public function getSectionImporter(): SectionImporter
+    {
+        return $this->get('sectionImporter');
+    }
+
     public function getNodeTypes(): NodeTypes
     {
         return $this->get('nodeTypes');
@@ -95,6 +106,11 @@ class FreeNav extends Plugin
     public function getBreadcrumbs(): Breadcrumbs
     {
         return $this->get('breadcrumbs');
+    }
+
+    public function getGeneratedNodes(): GeneratedNodes
+    {
+        return $this->get('generatedNodes');
     }
 
     public function getMenuCache(): MenuCache

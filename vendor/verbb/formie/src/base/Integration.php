@@ -72,6 +72,7 @@ use craft\validators\HandleValidator;
 use craft\validators\UniqueValidator;
 use craft\web\Response;
 
+use yii\helpers\Inflector;
 use yii\helpers\IpHelper;
 
 use Error;
@@ -982,6 +983,22 @@ abstract class Integration extends SavableComponent implements IntegrationInterf
         return $this->callLegacyIntegrationMethod('getFormSettingValue', Integration::class, [$key], fn() => $this->getConfig()->get($key), canonicalMethod: 'getConfigValue');
     }
 
+    /**
+     * The provider's fields, fetched into the config cache, that mapped values are limited to. Until they've been
+     * fetched, mapped values are sent as they are, as Formie 3 did, rather than every value being dropped as undeclared.
+     * A schema a caller passes directly, such as an element's attributes, stays a strict allowlist.
+     */
+    protected function getCachedMappingFields(mixed $fieldSettings): mixed
+    {
+        if (!is_string($fieldSettings)) {
+            return $fieldSettings;
+        }
+
+        $fields = $this->getConfigValue($fieldSettings);
+
+        return $fields === [] ? null : $fields;
+    }
+
     /** @deprecated in 4.0.0. Use getConfigValue(). */
     public function getFormSettingValue(string $key)
     {
@@ -1001,7 +1018,12 @@ abstract class Integration extends SavableComponent implements IntegrationInterf
             $value = $this->normalizeFieldMappingValue($rawValue);
 
             if ($field->required && $value === '') {
-                $this->addError($attribute, Craft::t('formie', '{name} must be mapped.', ['name' => $field->name]));
+                // The builder lists this at the top of the form, away from the mapping, so say where it is.
+                $this->addError($attribute, Craft::t('formie', '{integration}: {name} must be mapped for {object}.', [
+                    'integration' => $this->name,
+                    'name' => $field->name,
+                    'object' => Inflector::camel2words(preg_replace('/FieldMapping$/', '', $attribute)),
+                ]));
 
                 return;
             }
@@ -1025,7 +1047,9 @@ abstract class Integration extends SavableComponent implements IntegrationInterf
             return $redirectUri;
         }
 
-        return UrlHelper::actionUrl(self::OAUTH_CALLBACK_ACTION);
+        // Craft adds the selected site to control panel URLs on multi-site installs. Providers need the same
+        // URI whichever site is selected, and Azure refuses query parameters for personal account apps.
+        return UrlHelper::removeParam(UrlHelper::actionUrl(self::OAUTH_CALLBACK_ACTION), 'site');
     }
 
     /** @internal Sets the attempt prepared by the runner. */

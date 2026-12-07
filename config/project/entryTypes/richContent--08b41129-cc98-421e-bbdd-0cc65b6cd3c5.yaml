@@ -1,0 +1,43 @@
+allowLineBreaksInTitles: false
+color: teal
+description: null
+fieldLayouts:
+  d803d93e-b472-42c3-92b1-2a392be37afd:
+    cardThumbAlignment: end
+    tabs:
+      -
+        elementCondition: null
+        elements:
+          -
+            dateAdded: null
+            editCondition: null
+            elementCondition: null
+            elementEditCondition: null
+            fieldUid: 0d1afeea-2a98-4702-acb3-f63560fb7eab # Korte Rijke Tekst zonder H1
+            handle: null
+            instructions: null
+            label: null
+            oldFieldUid: null
+            required: false
+            tip: null
+            type: craft\fieldlayoutelements\CustomField
+            uid: 5ddea5ca-5da8-418c-908d-719f6b6f1c63
+            userCondition: null
+            warning: null
+            width: 100
+        name: Content
+        uid: 4ac4abc4-6290-437e-9385-ddfb73333cad
+        userCondition: null
+    thumbFieldKey: null
+handle: richContent
+hasTitleField: false
+icon: align-left
+name: 'Rich Text'
+showSlugField: false
+showStatusField: true
+slugTranslationKeyFormat: null
+slugTranslationMethod: site
+titleFormat: 'Rich Text {id}'
+titleTranslationKeyFormat: null
+titleTranslationMethod: site
+uiLabelFormat: '{title}'

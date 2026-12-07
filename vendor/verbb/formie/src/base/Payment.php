@@ -11,12 +11,15 @@ use verbb\formie\enums\SubscriptionStatus;
 use verbb\formie\errors\DeliveryOutcomeUnknownException;
 use verbb\formie\events\ModifyPaymentCurrencyOptionsEvent;
 use verbb\formie\events\PaymentIntegrationProcessEvent;
+use verbb\formie\fields\Calculations;
 use verbb\formie\fields\Payment as PaymentField;
 use verbb\formie\helpers\ArrayHelper;
+use verbb\formie\helpers\CalculationExpression;
 use verbb\formie\helpers\FieldReferenceHelper;
 use verbb\formie\helpers\IntegrationSecrets;
 use verbb\formie\helpers\PaymentAmountHelper;
 use verbb\formie\helpers\References;
+use verbb\formie\helpers\ServerCalculations;
 use verbb\formie\helpers\StringHelper;
 use verbb\formie\models\BrowserModule;
 use verbb\formie\models\BrowserModuleContext;
@@ -454,7 +457,9 @@ abstract class Payment extends Integration
             $url = UrlHelper::siteUrl('formie/payment-webhooks/process-webhook', ['integrationUid' => $this->uid]);
         }
 
-        return self::applyPaymentWebhookProxy($url);
+        // Never use the dev proxy here. It can only redirect, and providers either don't follow a redirect or drop
+        // the signed POST body when they do, so a proxied webhook never arrives.
+        return $url;
     }
 
     /** @return SubscriptionCancellationMode[] */
@@ -520,7 +525,8 @@ abstract class Payment extends Integration
         if ($currencyType === Payment::VALUE_TYPE_FIXED) {
             return (string)$currencyFixed;
         } elseif ($currencyType === Payment::VALUE_TYPE_DYNAMIC) {
-            return (string)References::resolveValue($currencyVariable, ReferenceContext::forSubmission($submission))->requireValue();
+            // A field's option values can hold the code in any case, and payments are recorded in upper case.
+            return strtoupper(trim((string)References::resolveValue($currencyVariable, ReferenceContext::forSubmission($submission))->requireValue()));
         }
 
         return $this->getFieldSetting('currency');
@@ -730,10 +736,31 @@ abstract class Payment extends Integration
         if ($amountType === Payment::VALUE_TYPE_FIXED) {
             $amount = PaymentAmountHelper::parseAmount($amountFixed);
         } elseif ($amountType === Payment::VALUE_TYPE_DYNAMIC) {
-            $amount = PaymentAmountHelper::parseAmount(References::resolveValue($amountVariable, ReferenceContext::forSubmission($submission))->requireValue());
+            $amount = PaymentAmountHelper::parseAmount($this->resolveAmountReference((string)$amountVariable, $submission));
         }
 
         return $amount;
+    }
+
+    protected function resolveAmountReference(string $reference, Submission $submission): mixed
+    {
+        $resolved = References::resolveValue($reference, ReferenceContext::forSubmission($submission));
+        $value = $resolved->requireValue();
+        $field = $resolved->field;
+
+        // Calculations are worked out in the browser, so the server works the answer out again before charging it.
+        if (!$field instanceof Calculations || $submission->getForm()?->getFieldByHandle($field->handle)?->uid !== $field->uid) {
+            return $value;
+        }
+
+        // Conditions on the server read every posted answer, so they all have to agree, not only the amount's.
+        if (ServerCalculations::mismatches($submission)) {
+            throw new RuntimeException('The payment amount doesn’t match its calculation.');
+        }
+
+        $calculated = ServerCalculations::calculate($submission, $field);
+
+        return is_float($calculated) ? CalculationExpression::toJsString($calculated) : ($calculated ?? $value);
     }
 
     protected function refreshPaymentState(PaymentModel $payment): void
@@ -882,7 +909,11 @@ abstract class Payment extends Integration
         $expression = References::parseReferenceExpression($raw);
 
         if ($expression->isValid && $expression->target === 'field' && $expression->identifier !== '') {
-            return FieldReferenceHelper::resolveBrowserFieldKey($expression->identifier);
+            // The browser finds fields by their input key, so map the stored reference through the form's fields.
+            $form = $this->getField()?->getForm();
+            $fieldMap = $form ? FieldReferenceHelper::getBrowserFieldReferenceMap($form->getFields()) : [];
+
+            return FieldReferenceHelper::resolveBrowserFieldKey($expression->identifier, $fieldMap);
         }
 
         return $raw;

@@ -7,6 +7,7 @@ use craft\base\Element;
 use justinholt\freenav\elements\db\NodeQuery;
 use justinholt\freenav\elements\Node;
 use justinholt\freenav\enums\NodeType;
+use justinholt\freenav\FreeNav;
 use justinholt\freenav\models\Menu;
 use yii\base\Component;
 
@@ -94,6 +95,18 @@ class Nodes extends Component
                 Craft::$app->getElements()->saveElement($node, false);
             }
         }
+
+        // The element's URL or status may have changed without the node changing (a disabled
+        // page drops out of the menu), so the menus that link to it render again.
+        $menuIds = array_unique(array_map(fn(Node $node) => $node->menuId, $nodes));
+
+        foreach ($menuIds as $menuId) {
+            $menu = $menuId ? FreeNav::getInstance()->getMenus()->getMenuById($menuId) : null;
+
+            if ($menu) {
+                FreeNav::getInstance()->getMenuCache()->invalidate($menu->handle);
+            }
+        }
     }
 
     public function handleDeletedElement(Element $element): void
@@ -168,8 +181,10 @@ class Nodes extends Component
             $node->data = $nodeData['data'] ?? null;
             $node->newWindow = $nodeData['newWindow'] ?? false;
             $node->icon = $nodeData['icon'] ?? null;
+            $node->craftIcon = $nodeData['craftIcon'] ?? null;
             $node->badge = $nodeData['badge'] ?? null;
             $node->visibilityRules = $nodeData['visibilityRules'] ?? null;
+            $node->generator = $nodeData['generator'] ?? null;
             $node->enabled = $nodeData['enabled'] ?? true;
 
             // Set site. Nodes can only be saved to sites the menu is enabled for, so

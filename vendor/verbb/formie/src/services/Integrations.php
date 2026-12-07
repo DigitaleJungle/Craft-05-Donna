@@ -30,6 +30,7 @@ use verbb\formie\helpers\IntegrationTriggerEvents;
 use verbb\formie\helpers\Plugin;
 use verbb\formie\helpers\SchemaHelper;
 use verbb\formie\helpers\StringHelper;
+use verbb\formie\helpers\SystemMessageHelper;
 use verbb\formie\helpers\Table;
 use verbb\formie\integrations\addressproviders\AddressFinder;
 use verbb\formie\integrations\addressproviders\Google;
@@ -424,17 +425,18 @@ class Integrations extends Component
 
                 foreach ((array)$integrationClass::getRequiredPlugins() as $pluginInfo) {
                     $handle = $pluginInfo;
-                    $version = 0;
+                    $version = null;
 
                     if (is_array($pluginInfo)) {
                         $handle = $pluginInfo['handle'] ?? '';
-                        $version = $pluginInfo['version'] ?? 0;
+                        $version = $pluginInfo['version'] ?? null;
                     }
 
+                    // Only compare declared minimums, as a branch install such as `dev-main` sorts below any number
                     if (
                         !Plugin::isPluginInstalledAndEnabled($handle) ||
                         !isset($plugins[$handle]) ||
-                        version_compare($plugins[$handle]->getVersion(), $version, '<')
+                        ($version !== null && version_compare($plugins[$handle]->getVersion(), $version, '<'))
                     ) {
                         return false;
                     }
@@ -634,7 +636,8 @@ class Integrations extends Component
             'submission' => $submission,
             'form' => $form,
             'exception' => $exception,
-            'errorMessage' => $exception->getMessage(),
+            // The error can carry a provider's response or submitted values, so it's escaped for the HTML body.
+            'errorMessage' => SystemMessageHelper::text($exception->getMessage()),
             'integrationResponse' => $integrationResponse instanceof IntegrationResponse
                 ? $integrationResponse->toArray()
                 : $integrationResponse,
@@ -642,7 +645,7 @@ class Integrations extends Component
             'queueJobId' => $queueJobId,
         ];
 
-        $renderVariables['integrationResponseJson'] = (string)json_encode($renderVariables['integrationResponse'], JSON_PARTIAL_OUTPUT_ON_ERROR);
+        $renderVariables['integrationResponseJson'] = SystemMessageHelper::text((string)json_encode($renderVariables['integrationResponse'], JSON_PARTIAL_OUTPUT_ON_ERROR));
 
         $recipients = $settings->getIntegrationFailAlertRecipients();
 
@@ -1002,14 +1005,19 @@ class Integrations extends Component
                 }
             }
 
+            $settings = ProjectConfigHelper::unpackAssociativeArrays($settings);
+
+            if ($this->_isConfigCacheStale($integrationRecord, $data['type'], $settings)) {
+                $integrationRecord->cache = [];
+            }
+
             $integrationRecord->name = $data['name'];
             $integrationRecord->handle = $data['handle'];
             $integrationRecord->type = $data['type'];
             $integrationRecord->enabled = $data['enabled'];
             $integrationRecord->sortOrder = $data['sortOrder'];
             $integrationRecord->scope = self::SCOPE_PROJECT;
-            $integrationRecord->settings = ProjectConfigHelper::unpackAssociativeArrays($settings);
-            $integrationRecord->cache = [];
+            $integrationRecord->settings = $settings;
             $integrationRecord->uid = $integrationUid;
 
             // Save the integration
@@ -1674,6 +1682,49 @@ class Integrations extends Component
         $this->_lookupCache?->reset();
     }
 
+    /**
+     * Fields fetched from the provider stay valid until the connection changes, and delivery only sends mapped values
+     * for fields in them. Settings an upgrade adds don't count, so an existing setting has to change for them to go.
+     */
+    private function _isConfigCacheStale(IntegrationRecord $integrationRecord, string $type, array $settings): bool
+    {
+        if ($integrationRecord->getIsNewRecord() || $integrationRecord->type !== $type) {
+            return true;
+        }
+
+        $previous = $integrationRecord->settings;
+
+        if (is_string($previous)) {
+            $previous = Json::decodeIfJson($previous);
+        }
+
+        if (!is_array($previous)) {
+            return false;
+        }
+
+        foreach ($previous as $key => $value) {
+            if (array_key_exists($key, $settings) && $this->_comparableSetting($value) !== $this->_comparableSetting($settings[$key])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Formie 3 and project config store switches as '1' and '', so compare what a setting means rather than its type.
+    private function _comparableSetting(mixed $value): mixed
+    {
+        if (is_array($value)) {
+            return array_map(fn($item) => $this->_comparableSetting($item), $value);
+        }
+
+        if (is_bool($value)) {
+            return $value ? '1' : '';
+        }
+
+        return is_scalar($value) || $value === null ? (string)$value : Json::encode($value);
+    }
+
     private function _getGqlCaptchaArgumentsCacheKey(Form $form): string
     {
         return $this->_getFormRequestCacheKey($form);
@@ -1761,6 +1812,10 @@ class Integrations extends Component
                 }
             }
 
+            if ($this->_isConfigCacheStale($integrationRecord, get_class($integration), $settings)) {
+                $integrationRecord->cache = [];
+            }
+
             $integrationRecord->name = (string)$integration->name;
             $integrationRecord->handle = (string)$integration->handle;
             $integrationRecord->type = get_class($integration);
@@ -1768,7 +1823,6 @@ class Integrations extends Component
             $integrationRecord->sortOrder = (int)$integration->sortOrder;
             $integrationRecord->scope = self::SCOPE_SITE;
             $integrationRecord->settings = $settings;
-            $integrationRecord->cache = [];
 
             if ($wasTrashed = (bool)$integrationRecord->dateDeleted) {
                 $integrationRecord->restore();

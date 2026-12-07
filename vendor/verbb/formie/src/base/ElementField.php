@@ -22,6 +22,7 @@ use verbb\formie\models\SlotTag;
 use verbb\formie\options\ElementOptionSourceHelper;
 use verbb\formie\options\OptionResolvableInterface;
 use verbb\formie\positions\Hidden as HiddenPosition;
+use verbb\formie\references\ReferenceLink;
 use verbb\formie\references\ReferenceType;
 use verbb\formie\theme\context\RenderContext;
 
@@ -236,12 +237,7 @@ abstract class ElementField extends Field implements DisplayTypeFieldInterface, 
             return $value;
         }
 
-        $query = static::elementType()::find();
-
-        // Restrict elements to be on the current site, for multi-sites
-        if (Craft::$app->getIsMultiSite()) {
-            $query->siteId($this->targetSiteId($element));
-        }
+        $query = $this->createElementQuery($element);
 
         // Template population can supply a single ID, even for relational fields.
         if (is_int($value) || (is_string($value) && ctype_digit($value))) {
@@ -318,12 +314,7 @@ abstract class ElementField extends Field implements DisplayTypeFieldInterface, 
 
     public function getElementsQuery(): ElementQueryInterface
     {
-        $query = static::elementType()::find();
-
-        // Restrict elements to be on the current site, for multi-sites
-        if (Craft::$app->getIsMultiSite()) {
-            $query->siteId(Craft::$app->getSites()->getCurrentSite()->id);
-        }
+        $query = $this->createElementQuery();
 
         if ($this->sourceType === 'groups') {
             $criteria = [];
@@ -452,7 +443,7 @@ abstract class ElementField extends Field implements DisplayTypeFieldInterface, 
             }
 
             if ($ids) {
-                return static::elementType()::find()->id($ids);
+                return $this->createElementQuery()->id($ids);
             }
         }
 
@@ -514,7 +505,7 @@ abstract class ElementField extends Field implements DisplayTypeFieldInterface, 
             if ($value instanceof ElementQuery) {
                 $query = $value;
             } else {
-                $query = static::elementType()::find()->id($value);
+                $query = $this->createElementQuery()->id($value);
             }
 
             // Ensure that disabled elements can be populated, just in case
@@ -876,6 +867,16 @@ abstract class ElementField extends Field implements DisplayTypeFieldInterface, 
 
         if ($property === 'cpUrl') {
             return $this->getSafeElementUrl($element, true);
+        }
+
+        if ($property === 'link' || $property === 'cpLink') {
+            return new ReferenceLink($this->getElementLabel($element), $this->getSafeElementUrl($element, $property === 'cpLink'));
+        }
+
+        $attributes = $this->defineElementAttributes();
+
+        if (isset($attributes[$property])) {
+            return ($attributes[$property]['value'])($element);
         }
 
         // Prefer ArrayAccess so custom fields and attributes resolve the Craft way.
@@ -1241,6 +1242,12 @@ abstract class ElementField extends Field implements DisplayTypeFieldInterface, 
         ], (clone $this->normalizeValue($value, $element))->all());
     }
 
+    protected function defineValueForMcp(mixed $value, ElementInterface $element = null): mixed
+    {
+        // Craft's MCP serializer summarizes the query and drops elements the acting user can't view.
+        return clone $this->normalizeValue($value, $element);
+    }
+
     protected function defineValueForIntegration(mixed $value, IntegrationField $integrationField, IntegrationInterface $integration, ElementInterface $element = null, string $fieldKey = ''): mixed
     {
         // Project a query copy so consumer criteria never alter the normalized value.
@@ -1334,6 +1341,17 @@ abstract class ElementField extends Field implements DisplayTypeFieldInterface, 
         return $element->title;
     }
 
+    protected function createElementQuery(?ElementInterface $element = null): ElementQueryInterface
+    {
+        $query = static::elementType()::find();
+
+        if (Craft::$app->getIsMultiSite()) {
+            $query->siteId($this->targetSiteId($element));
+        }
+
+        return $query;
+    }
+
     protected function targetSiteId(?ElementInterface $element = null): int
     {
         return $element->siteId ?? Craft::$app->getSites()->getCurrentSite()->id;
@@ -1346,11 +1364,45 @@ abstract class ElementField extends Field implements DisplayTypeFieldInterface, 
 
     protected function defineReferenceValues(): array
     {
+        $attributes = [];
+
+        foreach ($this->defineElementAttributes() as $key => $attribute) {
+            $attributes[] = FieldReferenceValue::selector($key, $attribute['label'], $attribute['types'] ?? [ReferenceType::Text], supportsFieldSelect: false, supportsBrowser: false);
+        }
+
         return [
             FieldReferenceValue::primary(Craft::t('formie', 'Formatted')),
             FieldReferenceValue::selector('title', Craft::t('formie', 'Title'), supportsFieldSelect: false),
             FieldReferenceValue::selector('url', Craft::t('formie', 'Public URL'), [ReferenceType::Text, ReferenceType::Url], supportsFieldSelect: false),
             FieldReferenceValue::selector('cpUrl', Craft::t('formie', 'Control Panel URL'), [ReferenceType::Text, ReferenceType::Url], supportsFieldSelect: false),
+            ...$this->elementLinkReferenceValues(),
+            ...$attributes,
+        ];
+    }
+
+    /**
+     * Element attributes offered as references, such as `{field:ref:id}`. Only these are readable, never any property.
+     *
+     * @return array<string, array{label: string, value: callable(ElementInterface): mixed, types?: ReferenceType[]}>
+     */
+    protected function defineElementAttributes(): array
+    {
+        return [
+            'id' => ['label' => Craft::t('app', 'ID'), 'value' => static fn(ElementInterface $element): ?int => $element->id, 'types' => [ReferenceType::Number, ReferenceType::Text]],
+        ];
+    }
+
+    /**
+     * Links to the selected elements, written as links in HTML content and as labels anywhere else.
+     * The picker only offers them in rich text, since anywhere else they'd match Formatted.
+     *
+     * @return FieldReferenceValue[]
+     */
+    protected function elementLinkReferenceValues(): array
+    {
+        return [
+            FieldReferenceValue::selector('link', Craft::t('formie', 'Link'), supportsFieldSelect: false, supportsBrowser: false, allowTransforms: false, meta: ['usages' => ['richText']]),
+            FieldReferenceValue::selector('cpLink', Craft::t('formie', 'Control Panel Link'), supportsFieldSelect: false, supportsBrowser: false, allowTransforms: false, meta: ['usages' => ['richText']]),
         ];
     }
 

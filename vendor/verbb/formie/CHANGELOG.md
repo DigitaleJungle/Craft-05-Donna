@@ -1,5 +1,261 @@
 # Changelog
 
+## 4.4.0 - 2026-12-05
+
+### Added
+- Added the `legacyThemeClasses` setting for sites upgrading from Formie 3. Turned on, front-end forms keep Formie 3’s `.fui-` classes and state classes alongside Formie 4’s, and Formie 3’s `--fui-` CSS variables map onto Formie 4’s, so existing styles keep working while you update them. See [Keeping Formie 3 Styles While You Update](https://verbb.io/craft-plugins/formie/docs/v4/get-started/upgrading-from-v3#keeping-formie-3-styles-while-you-update).
+
+### Changed
+- The [Upgrading from v3](https://verbb.io/craft-plugins/formie/docs/v4/get-started/upgrading-from-v3#default-theme-classes) guide now describes Formie 4’s form and field markup, and maps each Formie 3 front-end class and CSS variable to its Formie 4 equivalent.
+
+### Fixed
+- Fixed changing Craft’s primary site removing forms from every site except the new primary site. Forms limited to other sites disappeared from the Forms index and front end, and forms available on all sites became available on the new primary site only. ([#3181](https://github.com/verbb/formie/issues/3181))
+- Fixed variables in a Single-Line Text, Multi-Line Text, Email or Name field’s **Default Value**, such as **User Email** or **User Full Name**, showing on the front end as text like `{user:email}` rather than the logged-in user’s details. ([#3183](https://github.com/verbb/formie/issues/3183))
+- Fixed upgrading to Formie 4 failing on the `m260618_000000_captcha_providers` migration with “array_key_exists(): Argument #2 ($array) must be of type array, string given” when a captcha's saved settings were a string. That captcha now starts with its default settings.
+- Fixed forms upgraded from Formie 3 failing to save or preview in the form builder with “This field type is not a child of the selected parent.” when a Date/Time field’s date and time sub-fields were still Single-Line Text fields.
+- Fixed forms upgraded from Formie 2 or 3 refusing every submission with “This form has an invalid condition configuration.”, and failing to save with “Condition dependency cycle”, when two fields’ conditions each depended on the other.
+- Fixed forms upgraded from Formie 2 or 3 failing to save when a Recipients field option used its own label as its value, such as an enquiry type that notification conditions route on.
+- Fixed the “must be mapped” and “Upload Location must be selected” errors when saving a form not saying which integration and object, or which field, they were for.
+- Fixed the form builder’s **Preview** slide-out showing the form in a small frame in its top-left corner, because its styles were left out of the Composer package. ([#3178](https://github.com/verbb/formie/issues/3178))
+- Fixed a file dropped on a File Upload field using the Upload Manager in a Repeater row being listed and uploaded several times, once for each Upload Manager already on the page, with no sort controls. ([#3175](https://github.com/verbb/formie/issues/3175))
+- Fixed File Upload fields using the Upload Manager showing their progress labels, remove and sort buttons, upload errors, and file limit, size and type messages in English on sites in other languages. The French and Portuguese translations of “Complete” now read as a status rather than an action. ([#3180](https://github.com/verbb/formie/issues/3180))
+- Fixed OAuth integration redirect URIs on multi-site installs including a `site` parameter for the site selected in the control panel, which changed with that site and which Microsoft Azure refuses for apps that allow personal Microsoft accounts. If you registered a redirect URI ending in `site=…` with a provider, update it to the **Redirect URI** now shown on the integration before reconnecting. ([#3179](https://github.com/verbb/formie/issues/3179))
+
+## 4.3.0 - 2026-12-02
+
+### Added
+- Added support for Craft’s MCP server (Craft 5.12.1+). AI clients can read forms, read submissions and their field values, mark submissions as spam or not spam, delete and restore them, count submissions by form and date range, and review spam, following Formie’s submission permissions for each form. See [MCP](https://verbb.io/craft-plugins/formie/docs/v4/integrations/mcp).
+- Added fixed and conditional recipients together on email notifications. The **Recipients** dropdown is now a **Conditional Recipients** lightswitch, and **Recipient Emails** always show. With conditions on, **Send to Recipient Emails** chooses **Always**, alongside any matching conditions, or **Only when no condition matches**, as a fallback so the email still reaches someone. Existing conditional notifications keep sending only to matching conditions until they're changed.
+- Added separate report and export columns for the fields inside Group fields, as in Formie 3. Use **Separate Columns** or **Both** for **Parent Field Columns** on a report's **Display** tab, or pick them with **Choose fields manually**. The Submissions index **Export…** dialog now ticks them instead of the combined column.
+
+### Fixed
+- Fixed two low-severity information disclosure vulnerabilities.
+- Fixed integration and email notification failure alerts not escaping HTML in their error details on Craft 5.12.3 and earlier.
+- Fixed resending a sent notification losing its Reply-To address and name.
+- Fixed email notifications failing with some mail providers when the same address was in more than one of To, Cc and Bcc, such as a conditional recipient also added to Cc. Each address is now sent once, in the first of To, Cc and Bcc it appears in.
+- Fixed the **Diagnostics** button missing in **Utilities → Queue Manager** for failed notification jobs that were queued before upgrading, even though their error said to use it.
+- Fixed stencils keeping their previous custom form template after selecting **Default Formie Template**.
+- Fixed Salesforce integrations failing to send, or adding “Owner: Array” to the Task’s description, when a duplicate lead creates a Task and the lead’s **Owner** is mapped to an email address.
+- Fixed the form builder returning a server error, instead of a validation message, when moving a form into a form group whose propagation policy leaves the form off the site being edited.
+- Fixed Table field Date and Time columns being shifted by the site’s UTC offset when saved from client-rendered forms, GraphQL mutations or PHP, and shown shifted in the control panel’s submission editor. On a site ahead of UTC, 09:30 was stored as 22:30. They’re now stored as entered, and element integrations that map a Table to a Craft Table field save times as entered too. On sites not on UTC, times saved this way before this fix stay shifted, so check any that matter.
+- Fixed Date fields in a Repeater being shifted by the site’s UTC offset when a GraphQL mutation sends the Repeater’s `rows` as a single row instead of a list.
+- Fixed viewing a form starting a PHP session for every visitor, which set a `CraftSessionId` cookie and could stop statically cached pages with forms from being cached at the edge. A session now starts when a visitor uploads a file, moves to another page or submits. ([#3173](https://github.com/verbb/formie/issues/3173))
+
+## 4.2.1 - 2026-12-01
+
+### Fixed
+- Fixed a high-severity cross-site scripting vulnerability. ([GHSA-qrpc-wc6f-w23f](https://github.com/verbb/formie/security/advisories/GHSA-qrpc-wc6f-w23f))
+- Fixed a high-severity information disclosure vulnerability. ([GHSA-3xfv-79c2-rj48](https://github.com/verbb/formie/security/advisories/GHSA-3xfv-79c2-rj48))
+- Fixed a high-severity object injection vulnerability.
+- Fixed a high-severity information disclosure vulnerability.
+- Fixed a moderate-severity information disclosure vulnerability.
+- Fixed a low-severity access control vulnerability.
+- Fixed an error when rendering a form with a Table field that has a default value in a Date or Time column. ([#3168](https://github.com/verbb/formie/issues/3168))
+
+## 4.2.0 - 2026-11-29 [CRITICAL]
+
+### Added
+- Added **Map to Lead** and **Map to Custom Module** to the SuiteCRM integration, so forms can create Leads and records in custom modules as well as Contacts. ([#3164](https://github.com/verbb/formie/issues/3164))
+
+### Changed
+- Searchable dropdowns now show option group names as headings, with their options indented beneath them, instead of looking like options.
+- Searchable dropdowns that allow one choice now mark the chosen option in the list with a check mark.
+- Searchable dropdowns that allow one choice now show their clear button beside the dropdown arrow instead of straight after the chosen value. A search now takes the place of the chosen value while it’s typed, instead of following it.
+- Exporting forms from the **Forms** index now requires the **Export forms** permission, matching the **Import/Export** page.
+- Moving a form into another form group, from the form builder, the **Move form** action on the **Forms** index or an import, now needs permission to manage forms in that group. A form’s own **Manage “{form}” form** permission no longer covers moving it.
+- GraphQL requests through a public schema now return Recipients field options, default values and submission values as recipient tokens instead of email addresses, the same as the rendered form. Mutations already accept these tokens. Private schemas with an access token still return the email addresses.
+- Updated Tiptap to 3.31.4 for rich text editing in the control panel and Moment to 2.31.0.
+- A date a submission already has is no longer checked against the Date/Time field’s **Min Date** and **Max Date** when the submission is saved again, so changing its status, marking it as spam or editing its other fields still works once a limit such as **Today’s Date/Time** has moved past it. New and changed dates are still checked.
+- Hidden Recipients fields now send to their default recipients when an email address is posted for them while `compatibilityMode` is disabled.
+- Payments that take their amount from a Calculations field now have every Calculations field in the form worked out again on the server, and are refused if a submitted answer is different. Browser code that rounds, caps or replaces a calculation through its evaluate events can no longer change an answer in these forms. Formatting an answer for display still works.
+- Formie now requires `symfony/expression-language` 6.2 or later.
+- Only admins can now add environment variables to integration and CAPTCHA settings. Other users who change where an integration connects must enter credentials that come from environment variables, or masked CAPTCHA secrets, again.
+
+### Deprecated
+- Deprecated posting email addresses to hidden Recipients fields. Post the field’s rendered value instead.
+
+### Fixed
+- Fixed a critical-severity information disclosure vulnerability. ([GHSA-rm9w-qq4x-4647](https://github.com/verbb/formie/security/advisories/GHSA-rm9w-qq4x-4647))
+- Fixed a high-severity information disclosure vulnerability.
+- Fixed a high-severity vulnerability.
+- Fixed a moderate-severity vulnerability.
+- Fixed two moderate-severity privilege escalation vulnerabilities.
+- Fixed four moderate-severity cross-site scripting vulnerabilities.
+- Fixed three moderate-severity information disclosure vulnerabilities.
+- Fixed two low-severity information disclosure vulnerabilities.
+- Fixed every front-end render of a form with a File Upload field creating an empty Temporary Uploads folder for the visitor’s session, even when nothing was uploaded. Sites with lots of visitors or crawlers could build up thousands of folders, which slowed Craft’s folder lookups.
+- Fixed the Outseta integration updating the first person in the Outseta account on every submission, instead of the person with the submitted email.
+- Fixed hidden Recipients fields populated with `craft.formie.populateFormValues()` sending their notification to an invalid address instead of the populated recipients.
+- Fixed Calculations fields in server-rendered forms using the answer of a field that conditions hide, such as a hidden field’s default value.
+- Fixed Calculations fields in server-rendered forms not updating when conditions showed or hid a field their formula uses.
+- Fixed Calculations formulas that pick a Repeater row by index reading the wrong row in server-rendered forms after an earlier row was deleted.
+- Fixed Calculations fields in client-rendered forms reading Table columns as empty, and reading Agree fields differently from server-rendered forms.
+- Fixed every submission after the first failing to save on PostgreSQL when the form uses `setRelations()`. Sites already affected are repaired when migrations run.
+- Fixed submissions failing when `setRelations()` was given the same element more than once, including by calling it twice.
+- Fixed User element integrations on all but one form losing their **User Group** when upgrading from Formie 2 or Formie 3. Upgraded sites are repaired when migrations run, except forms saved since the upgrade, which need their group selected again. ([#2206](https://github.com/verbb/formie/issues/2206))
+- Fixed Date fields using the **Dropdowns** display type filling in the first year, month and day (or 0:00 AM) when left blank. Optional fields saved a date the visitor never chose, forms with a **Min Date** couldn’t be submitted, and required date dropdowns couldn’t be enforced.
+- Fixed the **Move form** action on the **Forms** index letting users move forms into form groups they can’t manage, and listing those groups in its menu.
+- Fixed the **Move form** action on multi-site installs returning an error and moving only some of the selected forms when the target form group’s site settings exclude a form.
+- Fixed updating an existing form through an import moving it into a form group the user can’t manage forms in.
+- Fixed permanently deleting a submission also deleting an uploaded file that another submission still relates to through `form.setRelations()`, when the form is set to delete file uploads.
+- Fixed the **Sent Notifications** sidebar listing forms newest first. Forms are now listed by title within their form groups, matching the **Submissions** sidebar. ([#3163](https://github.com/verbb/formie/issues/3163))
+- Fixed AJAX forms set to reset after submission keeping Table rows the visitor added, and Repeater rows and signatures on earlier pages, which were then saved with the next visitor’s submission.
+- Fixed Signature fields growing taller for several seconds after they appeared, and a signature started during that time, or while the window was resized, leaving the pad unable to draw until the page was reloaded. The pad is back to its **Signature canvas height** (`--formie-signature-height`, 8rem by default).
+- Fixed searchable dropdowns that allow one choice growing taller after an option was picked, until the visitor clicked elsewhere, when the option’s label left too little room beside it for the search input. Fields in narrow columns showed it most.
+- Fixed searchable dropdowns that allow several choices showing chosen options slightly higher than the search text beside them, and growing taller once the first option was chosen.
+- Fixed the options in a searchable dropdown’s list using larger text than the field itself.
+- Fixed File Upload fields using the **File Input** display type rendering a `value` attribute on their file input, which made Vue and React front ends that mount the form’s markup throw an error. ([#3161](https://github.com/verbb/formie/issues/3161))
+- Fixed the Campaign and Snaptcha integrations, and the Calendar, Events and Commerce Product element integrations, being unavailable when their plugin is installed from a development branch such as `dev-main`. Integrations and fields that don’t set a minimum version for their required plugin no longer check its version.
+- Fixed the log entry for a submission rejected by the honeypot including what was entered into it when `logSubmissionValues` is `false`. ([#3162](https://github.com/verbb/formie/issues/3162))
+- Fixed **Spam Protection → Spam Rules** saying a setting was overridden by `config/formie.php`. Spam settings in that file have no effect, and the screen now says so.
+- Fixed form groups’ **Allowed Submission Statuses** and **Enabled Sites** pointing at different statuses and sites on other environments, which could save submissions with the wrong status, reject every submission, or enable forms on the wrong sites. Project config now stores them by UID. Existing settings are converted when migrations run, so run `craft up` first on the environment where you edit form groups, and check the converted settings it lists before committing `config/project`.
+- Fixed the Recent Form Submissions widget leaving out submissions made on the last day of a custom date range, its line chart showing today instead of every day in the range, months appearing out of order, and a line chart with only a From or To date breaking the dashboard.
+- Fixed pruning incomplete, spam and data-retention submissions using more memory the more submissions it pruned, which could exhaust memory on large backlogs. Submissions are now pruned in batches.
+- Fixed forms created from a stencil not getting its **Redirect Entry**, so visitors weren’t redirected after submitting, and **Save as a new stencil** leaving the form’s redirect entry out of the new stencil. Stencils also now keep the redirect entry’s site, and removing a project stencil’s redirect entry now sticks.
+- Fixed duplicating a form, or using **Save as a new form**, on a multi-site install losing the form’s translations for other sites. **Save as a new form** and **Save as a new stencil** while viewing another site also no longer turn that site’s translations into the source content of the new form or stencil.
+- Fixed adding a synced field from **Existing fields** while editing a form on a site other than its source site failing to save with “Field translations are outside this form.” Changes made to the field on that site before saving are saved as that site’s translations. ([#3166](https://github.com/verbb/formie/issues/3166))
+- Fixed fields added while editing a form on a site other than its source site keeping that site’s **Required** setting when it was later changed on the source site.
+- Fixed Date fields with **Min Date** or **Max Date** set to **Today’s Date/Time** using UTC’s date instead of the site’s, which could reject today’s date or accept tomorrow’s, and the error naming the day before or after a Min Date or Max Date on sites outside UTC.
+- Fixed creating or duplicating a form copying all of the creator’s user group permissions to their own account, so removing them from the group, or changing the group’s permissions, no longer took those permissions away.
+- Fixed `renderOptions` missing from custom `page.html` and `field.html` form template overrides, which threw an error with devMode on.
+- Fixed Salesforce integrations failing to send a Campaign Member, after creating the Contact or Account, on sites with devMode enabled when **Map to Lead** was off or a duplicate lead was turned into a Task.
+- Fixed an error when opening a submission in the control panel as a user without permission to edit any site, on multi-site installs. They now get a “forbidden” response.
+- Fixed the Sent Notifications index running a database query for every row to look up its form.
+- Fixed the User, Last Edited By, Payment Status and Send Notification columns on the Submissions index running database queries for every row.
+- Fixed an error when running `formie/forms/list` with no forms or export files and devMode enabled.
+- Fixed the date filter on the submissions index showing an hour too few or too many submissions when the range ended on a daylight-saving change, and using the browser’s time zone instead of the site’s. On phones, the filter and the export dialog also no longer start from the day before the one picked.
+- Fixed Summary fields staying empty on server-rendered forms mounted from another allowed origin, such as with the React, Vue or Web Components packages.
+- Fixed server-rendered forms using the `cross-origin-public` request profile showing “Request failed (403)” after a successful submission when the front end is served from the same domain as Craft.
+- Fixed the deprecated `registerAssets()` and `registerFormAssets()` helpers loading a form’s CSS and JavaScript when they’re set to **Manual**, and ignoring changes a `modifyFormRenderOptions` event handler makes to the render options, such as turning them off.
+- Fixed Date/Time fields saved through GraphQL mutations being shifted by the site’s UTC offset, and date-only fields storing a time. Dates are now stored as sent, ignoring any offset, so a value returned by GraphQL can be sent back unchanged.
+- Fixed Date/Time fields using the **Calendar (Simple)** or **Calendar (Advanced)** display types not enforcing their **Min Date** and **Max Date** when a submission is saved, and the **Calendar (Simple)** date input not limiting the dates that can be picked.
+- Fixed Date/Time fields using the **Text Inputs** or **Dropdowns** display types on server-rendered forms only showing their **Min Date** and **Max Date** error after the form was sent. The browser now checks the date first and shows the same message.
+- Fixed forms on statically cached pages failing with “Form instance has expired. Reload the form.” once the page was more than seven days old, when the template overrides the form’s settings or the form has a Hidden field with a default value other than **Custom Value**. Pages cached before updating need to be cached again. ([#3165](https://github.com/verbb/formie/issues/3165))
+- Fixed `form.setSettings({ redirectUrl: '…' })` in templates not redirecting when the form’s **After Completion** is set to show a message, reload or reset the page. A `redirectUrl` set this way now redirects, as it did in Formie 3 and as `form.setRedirectUrl()` does, unless `completionBehavior` is set in the same call.
+- Fixed front-end edits of a completed submission ignoring a redirect set on the edit form with `form.setRedirectUrl()`, and showing an untranslatable “Submission completed.” message. Edits now follow a redirect set on the edit form or show “Submission saved.”, and still don’t run **After Completion**, which is for new submissions.
+- Fixed client-rendered forms set to reset after completion failing on the next submission without a page reload.
+- Fixed required Date/Time fields using the **Dropdowns** or **Text Inputs** display types losing their validation when upgrading from Formie 2. Sites that have already upgraded aren’t changed, so check whether those fields are still required.
+- Fixed updating a form from an import keeping custom form, email and PDF templates that were cleared in the exported form.
+- Fixed manually sending an email notification from a submission reporting success when the email couldn’t be sent. It now shows an error instead.
+- Fixed project stencils using the wrong notification email and PDF templates after being deployed to another environment. Project config now stores them by UID. Once every environment has been updated, resave each project stencil on the environment where its templates are set correctly before committing `config/project`.
+
+## 4.1.0 - 2026-11-24
+
+### Added
+- Added a **Source Site** setting to Entries fields so a form can list and save entries from another Craft site.
+- Added a first-run screen to the **Forms** index. Until the first form is created, it shows “Create your first form” and a **New form** button, which picks a form group when there are any that you can use on the current site, in place of the empty form list and its header button.
+- Added **Country (Label)** and **Country (Value)** to the choices for Address fields in integration mappings and variables, so a mapping can send the country’s name instead of its ISO code. ([#3158](https://github.com/verbb/formie/issues/3158))
+
+### Changed
+- The **Form Templates**, **Email Templates** and **PDF Templates** settings pages now explain what Formie uses until you add a template of your own, instead of showing an empty table with “No data available.”
+- The **Reports** page now reads “Create your first report” before the first report is created, for people who can create reports.
+- Synced fields now keep their conditions, **Match Field**, Calculations formula, Payment field settings, Hidden field default value, and File Upload subfolder path and filename format for each form, as they already did for **Required**. Changing one of these in a form no longer changes the other forms that use the field, and the form builder’s synced field notice now says so. ([#3159](https://github.com/verbb/formie/issues/3159))
+
+### Fixed
+- Fixed HTML fields that used Twig before upgrading to Formie 4 showing their Twig code to visitors instead of rendering it, because the upgrade left **Allow Twig** off. Updating turns **Allow Twig** on for HTML fields in forms and stencils that use Twig and have no **Allow Twig** setting saved yet. Fields that already have one keep it, and nothing changes on sites with **Allow Twig in HTML Fields** turned off. Twig that uses something Formie’s sandbox blocks, such as `craft.entries`, still needs changing, as described in [HTML](https://verbb.io/craft-plugins/formie/docs/v4/fields/html).
+- Fixed HTML fields whose Twig can’t be rendered, such as Twig the sandbox blocks, breaking the whole page when `devMode` is off, including in form templates that call `getRenderedHtmlContent()`. The field now renders nothing and logs the error to the Formie log, and still shows the error when `devMode` is on. The form builder preview still shows “Unable to render HTML preview.”
+- Fixed synced fields with settings that point at other fields breaking in every other form that uses them when a new form was created from a stencil containing them. Conditions, **Match Field**, Calculations formulas, Payment field amounts and other payment settings, Hidden field default values, and File Upload subfolder paths and filename formats were rewritten to point at the new form’s fields. Conditional fields stayed hidden, calculations stayed empty and payments failed, including in the original form. Each form now keeps its own copy of these settings for a synced field, as it already did for **Required**, so changing them in one form no longer changes the others. Updating repairs affected forms that have a field with the same handle. ([#3159](https://github.com/verbb/formie/issues/3159))
+- Fixed creating a form from a stencil reverting later changes to its synced fields, such as a new label or options, in every form that uses them. New forms now take each synced field’s current settings instead of the stencil’s saved copy.
+- Fixed duplicating a form, or saving it as a new form, failing with “Handle "missingField" has already been taken.” when it had more than one field whose type is unavailable, such as a type from an uninstalled plugin or a disabled type. With one such field, the copy renamed it to “Missing Field”. Exports and stencils of these forms also lost those fields’ labels and handles. Copies now keep each field’s own label and handle.
+- Fixed file uploads in client-rendered forms always failing with “The file could not be staged. Please select it again.” when Craft’s `headlessMode` is on, including File Upload fields set to Upload Manager. Their upload URLs pointed at the control panel, where Formie couldn’t find the form for visitors. ([#3157](https://github.com/verbb/formie/issues/3157))
+- Fixed server-rendered forms failing to submit with “Public submissions require the site request contract.” when Craft’s `headlessMode` is on, such as forms a headless front end loads from Formie’s render action. Changing pages, clearing the submission and refreshing the form’s tokens failed the same way, and Google address auto-complete couldn’t fill in the visitor’s current location. Their URLs pointed at the control panel instead of Craft’s `/actions/` route.
+- Fixed forms with a File Upload field set to Upload Manager submitting without a file that failed to upload, so the submission was saved without it. The field now asks for the failed file to be removed first. Client-rendered forms also submitted while files were still uploading, and now wait for them as server-rendered forms do.
+- Fixed Opayo Payment fields not being able to start a payment for visitors when Craft’s `headlessMode` is on. Their payment session URL pointed at the control panel, where Formie couldn’t find the form for visitors.
+- Fixed forms with a Stripe Payment field set to a dynamic currency failing to render with “Cannot find ISO currency”. The currency field’s values can be upper or lower case, such as `NOK` or `nok`. ([#3156](https://github.com/verbb/formie/issues/3156))
+- Fixed Stripe and PayPal Payment fields with a dynamic amount reading the amount from the field’s ID instead of the field’s value in the browser. PayPal orders were created for that amount, and Stripe’s Payment Element was given it, although Stripe charged the right amount. ([#3156](https://github.com/verbb/formie/issues/3156))
+- Fixed Stripe and PayPal Payment fields with a dynamic amount or currency not using the visitor’s answers in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components. ([#3156](https://github.com/verbb/formie/issues/3156))
+- Fixed Stripe Payment fields charging 100 times the amount in Malagasy ariary (MGA), which Stripe charges in whole ariary. The payment was still recorded with the form’s amount, so review MGA payments and subscriptions taken before updating in your Stripe dashboard.
+- Fixed Stripe Payment fields in Bahraini dinar, Jordanian dinar, Kuwaiti dinar, Omani rial and Tunisian dinar (BHD, JOD, KWD, OMR and TND) sending Stripe amounts it doesn’t accept, such as 1.235 KWD, because Stripe needs the last of the three decimals to be 0. Formie now rounds these amounts to the nearest 0.01 and records the payment at the rounded amount. With a dynamic currency, Stripe’s Payment Element was also given a tenth of the amount.
+- Fixed optional Checkboxes fields, and Dropdown fields that allow multiple options, failing validation with “The input value must be an array.” when **Limit Options** was turned on and no options were selected. ([#3154](https://github.com/verbb/formie/issues/3154))
+- Fixed page reload submissions and page tab navigation adding Craft’s path parameter to the page URL, such as `?p=events/my-event`, on servers that route requests through `index.php?p=`, including Apache with Craft’s default `.htaccess`. ([#3155](https://github.com/verbb/formie/issues/3155))
+- Fixed integration field mappings that were left empty in Formie 3 showing as “Use text exactly as entered” text boxes after saving the form, instead of the **Don’t Include** field dropdown.
+- Fixed integration field mappings set to a variable other than a field, such as **Form Name** or **Current Date/Time**, showing as **Don’t Include** once a transform was added, with no **Configure Value** option to change or remove the transform. The mapping was saved and sent correctly.
+- Fixed Address fields showing a blank country in submission exports and summaries, and leaving it out of the address in emails, once the submission’s country was no longer in the field’s **Allowed Countries**. Reports and the field’s block in emails, such as in **All Fields**, showed its ISO code instead of its name. These now show the country’s name, and a stored country that matches no country shows as stored.
+- Fixed File Upload fields set to Upload Manager often failing with “Invalid upload creation capability.” in forms on a different domain to Craft, such as forms a headless front end loads from Formie’s render action with the `cross-origin-public` request profile. Uploads failed whenever the file was picked after the form had refreshed its tokens on load.
+
+## 4.0.11 - 2026-11-21
+
+### Added
+- Added `summaryTokens` to client-rendered form submission results, including the `submitFormieClientForm` GraphQL mutation, so Summary fields can show the answers saved so far. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Added **Link** and **Control Panel Link** to the notification content variable picker for Entries, Categories, Tags, Users, Products, Variants and File Upload fields. They’re written as the picked element’s label linked to its page. ([#3142](https://github.com/verbb/formie/issues/3142))
+- Added element details to the variable picker for element fields: **ID** for all of them, **Slug**, **Section**, **Entry Type**, **Post Date**, **Status** and **Author** for Entries, **Slug** and **Group** for Categories, **Group** for Tags, and **Name** and **Username** for Users. See [Element Field Tokens](https://verbb.io/craft-plugins/formie/docs/v4/developers/reference-tokens#element-field-tokens).
+
+### Changed
+- Client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components now mark required fields with `data-formie-field-required` on the field and `aria-required` on its control, so themes can style them and screen readers announce them. ([#3139](https://github.com/verbb/formie/issues/3139))
+- Client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components now link each field’s label to its control, so clicking the label focuses it, and describe the control with the field’s instructions. Radio, Checkboxes and Agree fields are grouped and named by the field label, as in server-rendered forms. ([#3140](https://github.com/verbb/formie/issues/3140))
+- A form’s **Usage** tab and **Usage Count** column now load the elements that select the form, and their owners, in batches. Forms selected in Matrix entries or Content Blocks no longer need several database queries for each usage. One test form with 372 usages went from 1,720 queries to 55. ([#3150](https://github.com/verbb/formie/issues/3150))
+- The **Save Spam Submissions** setting now explains that requests rejected by submission guards, such as a filled-in honeypot, are never saved and are written to the Formie log instead. In Formie 3, honeypot catches were saved as spam submissions. ([#3151](https://github.com/verbb/formie/issues/3151))
+
+### Fixed
+- Fixed a moderate-severity information disclosure vulnerability.
+- Fixed forms with two Stripe Payment fields switched by conditions charging the card but never finishing the submission when the second field was the one shown. The hidden field confirmed the payment and kept the payment ID in its own input, so the submission was left incomplete and the form kept loading. ([#3153](https://github.com/verbb/formie/issues/3153))
+- Fixed “This Element has already been destroyed.” errors in the browser console after a Stripe payment on forms that hide after submitting. ([#3153](https://github.com/verbb/formie/issues/3153))
+- Fixed Payment fields inside Group and Repeater fields still showing their label with an empty value in submission summaries.
+- Fixed payment webhooks never arriving on sites with Craft’s `devMode` on, including publicly reachable staging sites. Stripe, GoCardless and Mollie webhook URLs were sent through Verbb’s development proxy, which can only redirect, so every webhook failed. If you copied a webhook URL starting with `https://proxy.verbb.io` into your Stripe or GoCardless dashboard, replace it with the one now shown in the integration’s settings. Mollie payments on local sites that Mollie can’t reach, such as `localhost` or a `.test` domain, are now created without a webhook URL and checked with Mollie when the visitor returns.
+- Fixed forms not working on pages that use the deprecated `craft.formie.registerAssets()` or `craft.formie.registerFormAssets()`. These pages got no Formie JavaScript at all, so forms had no validation, Ajax submissions or captchas. The helpers now add the form’s CSS and JavaScript to the page again, as in Formie 3.
+- Fixed saving an integration clearing the fields it had fetched from the provider, such as Salesforce, which made its mappings show **No fields available.** in the form builder and sent submissions without their mapped values. Integrations now keep their fields unless a connection setting changes. Click **Refresh** on each mapping of an integration that’s already affected to show its mappings again.
+- Fixed CRM, email marketing, help desk, Monday, ClickUp and Recruitee integrations sending submissions without any of their mapped values when the provider’s fields hadn’t been fetched, such as after connecting a different account. Mapped values are now sent as they were in Formie 3 until **Refresh** fetches the fields.
+- Fixed integration mappings showing as blank in the form builder on multi-site installs upgraded from Formie 3, for forms that weren’t on the primary site. The upgrade skipped these forms, so their mappings, notification variables and other field references kept their Formie 3 field handles. Updating converts them.
+- Fixed forms using Friendly Captcha submitting before the challenge was solved, so the submission failed verification and was treated as spam. The form now starts the challenge on submit and waits for its solution. ([#3151](https://github.com/verbb/formie/issues/3151))
+- Fixed forms starting twice when a page loads Formie’s JavaScript from two different URLs, such as cached markup that still points at the files from an earlier Formie version. reCAPTCHA v3 then rendered two widgets, so submissions took around 30 seconds and were saved as spam with “Client-side token missing.” Formie now starts once per page. A page that still loads files from a version before this fix also needs its cache cleared. ([#3152](https://github.com/verbb/formie/issues/3152))
+- Fixed Dropdown option labels not being translatable per site in the form builder. Changing an option label while editing another site changed it on every site instead. ([#3145](https://github.com/verbb/formie/issues/3145))
+- Fixed option labels not being translatable per site for options with an empty value, such as a Dropdown’s “Choose a language” prompt. Changing the label while editing another site wasn’t saved, and front-end forms kept showing the source site’s label.
+- Fixed a form’s **Usage** tab and **Usage Count** column leaving out the element that owns a nested element of another type, such as the entry that owns a Content Block selecting the form. ([#3149](https://github.com/verbb/formie/issues/3149))
+- Fixed Address fields using Google Places keeping the previous street in **Address 1** when a suggestion without a street, such as a postcode, was picked after a full address.
+- Fixed Recipients fields that aren’t required showing “Select a valid recipient.” and stopping the submission when left unanswered. This affected the Radio display type and Dropdowns with an empty first option.
+- Fixed Calculations fields in Repeater rows always showing 0 when their formula used another field from the same Repeater. Each row now uses its own row’s field.
+- Fixed File Upload fields using the Upload Manager showing a smaller size than **Max File Size** or **Min File Size** in their file size errors, such as 4.8 MB for a 5 MB limit. ([#3143](https://github.com/verbb/formie/issues/3143))
+- Fixed Address Country, Date dropdown parts, Group, Table, Recipients and Section fields, and Entries, Categories and other element fields, showing “Unsupported field type” in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components. A form with a Recipients field couldn’t be submitted.
+- Fixed answers to Survey fields with a Likert scale with multiple rows being left out of integration payloads and other submission data.
+- Fixed File Upload fields with the **Upload Manager (Advanced)** display type showing a plain file input in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components. They now show the Upload Manager, which uploads each file as soon as it’s chosen, including in Repeater rows and Groups. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed Dropdown, Recipients and element fields with **Use Searchable Dropdown** showing a plain select in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components. They now show the searchable dropdown, including for multiple choices. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed Date fields with the **Calendar (Advanced)** display type showing separate date and time inputs in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components. They now show the date picker, including for date ranges, and save the same answer as server-rendered forms. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed Multi-line Text fields with **Use Rich Text Field** showing a plain textarea in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components. They now show the rich text editor and save its HTML, as in server-rendered forms. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed Table checkbox cells being saved as `true` or `false` from client-rendered forms and the API, where form posts save `1` or nothing. Checkbox cells are now stored the same way whatever sent them, including in existing submissions when they’re read. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed Checkboxes fields, and Survey and Quiz fields shown as checkboxes, not showing their “Select all” checkbox in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed Summary fields showing “Unsupported field type” in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components. They now show the answers saved so far once a page is submitted, as in server-rendered forms, including when the form is on another site. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed Survey fields with the Likert, Rank, Rating, Dropdown, Single-line Text or Multi-line Text display types showing “Unsupported field type” in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components. Rank items can be moved with **Move up** and **Move down** buttons as well as dragged. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed Hidden fields that take their value from a cookie, query parameter, the current URL or the referring URL getting nothing or the wrong value in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components. They now read it from the visitor’s page, as server-rendered forms do. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed Password fields’ minimum length, uppercase, lowercase and special character requirements only being checked by the server in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed Address fields with an auto-complete provider stopping client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components from being submitted, with “A required form feature could not start”. Google Places, PlaceKit, Loqate and AddressFinder now fill the address as in server-rendered forms, and **Use my location** shows when it’s turned on. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed Payment fields showing “Unsupported field type” in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components, so a form with a Payment field couldn’t be submitted. They now show the provider’s own payment form, and payments that need confirmation, such as 3D Secure, or a redirect to the provider’s checkout continue as in server-rendered forms. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed Phone fields with **Country Enabled** showing a plain input with no country picker in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components, so the visitor’s country was never sent. Typing a number in any Phone field also replaced the answer with the number alone, and a required Phone field with a default country passed the form’s own validation while empty. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed Calculations fields never showing their answer, and accepting typing, in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components. This includes Calculations fields in Groups and Repeater rows, where a field from the same Repeater is read from the calculation’s own row.
+- Fixed client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components not showing the page title of forms that turn on **Display Current Page Title**, or the progress bar of multi-page forms that turn on **Display Page Progress**.
+- Fixed Dropdown fields showing their first option while sending no answer, and multi-select Dropdown fields not showing their default options as selected, in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components.
+- Fixed Radio options not working with arrow keys in some browsers in client-rendered forms, and choosing a Radio option in one Repeater row clearing the same field in another row in the Formie web components.
+- Fixed client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components leaving focus nowhere after a page change or a completed submission, and not announcing form errors or completion messages to screen readers.
+- Fixed Name, Address, Date and Group fields not naming their parts as a group, labels in the **Hidden** position showing, and inputs missing the autocomplete hints that server-rendered forms use, in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components.
+- Fixed Repeater **Remove** buttons not saying which row they remove, and Repeater, Table and Signature buttons showing in English, in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components. Repeater errors also showed twice with `@verbb/formie-vue` and `@verbb/formie-react`.
+- Fixed Repeater row fields with **Visibility** set to **Hidden** showing in client-rendered forms built with `@verbb/formie-vue`.
+- Fixed custom React field components that use hooks causing React errors when a condition showed or hid their field.
+- Fixed the Signature field in the Formie web components causing an unhandled error each time it loaded.
+- Fixed the German and Italian translations of **Move down**, and the Italian translation of **Move up**, which read as scrolling instead of moving an item.
+- Fixed the Spanish, German, French, Portuguese and Italian translations of **Clear signature**, which read as “legible signature”.
+- Fixed around 200 messages in the German, Spanish, French, Italian and Portuguese translations showing placeholders such as `{Datum}`, or the whole message pattern, instead of their values. These include character limits on text fields, minimum and maximum option errors, and subscription intervals. ([#3144](https://github.com/verbb/formie/pull/3144))
+- Fixed Dropdown fields rendering as a multi-select list, and File Upload fields accepting several files when they allow only one, in client-rendered forms built with the Formie web components.
+- Fixed integrations failing with “Malformed UTF-8 characters” when an `EVENT_MODIFY_FIELD_MAPPING_VALUES` handler set a file attachment’s contents to binary data, such as a converted image. ([#3138](https://github.com/verbb/formie/issues/3138))
+- Fixed the Google Sheets integration being unable to load its sheets or add rows, and its **Sheet** setting missing a refresh button. ([#3136](https://github.com/verbb/formie/issues/3136))
+- Fixed the Entries integration ignoring **Default Entry Author** and making user 1 the author of every entry it created. ([#3131](https://github.com/verbb/formie/issues/3131))
+- Fixed **Default Entry Author** and the other element integrations’ default author showing no user in the form builder on forms upgraded from Formie 3. Upgraded sites are repaired when migrations run. ([#3131](https://github.com/verbb/formie/issues/3131))
+- Fixed searchable dropdowns showing “No results found” and the **Remove** and clear button titles in English instead of the site’s language. ([#3135](https://github.com/verbb/formie/issues/3135))
+- Fixed conditions on the **Title** or **Public URL** of an Entries, Categories or other element field never matching on the front end, as they compared the selected element’s ID. ([#3133](https://github.com/verbb/formie/issues/3133))
+- Fixed the **Settings** item missing from a form’s **Integrations** tab when only one integration was enabled, so its order, notification timing and **Apply recommended setup** couldn’t be reached. ([#3132](https://github.com/verbb/formie/issues/3132))
+- Fixed users and untitled entries chosen in the form builder, such as the **Default Entry Author**, showing as “Element 10” instead of their name after the form was saved. ([#3131](https://github.com/verbb/formie/issues/3131))
+- Fixed **Custom** missing from the formats of the **Date Format** variable transform, which left no way to use your own date format, such as `d.m.Y`.
+- Fixed variables using the **Date Format** transform showing a “Number Format” badge in the form builder.
+- Fixed **Link to an entry** in the form builder’s rich text settings, such as an Agree field’s **Description**, never adding the link. The link dialog opened behind the field’s settings after choosing the entry. ([#3141](https://github.com/verbb/formie/issues/3141))
+- Fixed notification content and messages adding an empty paragraph before **All Fields**, **All Non Empty Fields**, **All Visible Fields** or a whole Table, Repeater or Payment field when it was on its own line. ([#3142](https://github.com/verbb/formie/issues/3142))
+- Fixed **All Non Empty Fields** leaving out unticked Agree fields. They’re listed with their **Unchecked Value** again, as in Formie 3. ([#3142](https://github.com/verbb/formie/issues/3142))
+- Fixed opening a submission in the control panel creating its File Upload folder when the field’s subpath uses submission values, such as `{submission:id}`, which left an empty folder for every submission opened. ([#3134](https://github.com/verbb/formie/issues/3134))
+- Fixed the Submissions index **Export…** dialog combining each Name and Address field into one column. Each part now has its own column, as in Formie 3, and the combined column can still be ticked. ([#3055](https://github.com/verbb/formie/issues/3055))
+- Fixed client-rendered forms built with `@verbb/formie-react` moving focus to the error message on every keystroke after a submit that failed validation, so only the first character typed was kept.
+- Fixed Single-line Text, Multi-line Text and Survey text fields with **Limit Value** not checking their limits or showing the limit counter in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components. They now count down to the limit as server-rendered forms do, and don’t submit while an answer is outside its limits. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed Address fields with **Input Mode** set to **Dropdown when available** showing a plain text input for **State / Province** in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components. It now lists the chosen country’s subdivisions, takes the name the country uses for them, such as Prefecture, and hides for countries that don’t use them, as in server-rendered forms. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed Custom fields wrapping a Craft Link field, or a Maps or Google Maps field, showing a single text input in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components. They now show the link type, label and advanced options, or the map and its search, and save the same answer as server-rendered forms. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components always showing a field’s label above its control, then its instructions and errors. They now follow the field’s **Label Position**, **Instructions Position** and **Error Message Position**, as in server-rendered forms. ([#3146](https://github.com/verbb/formie/issues/3146))
+- Fixed the Question captcha not showing its question in client-rendered forms built with `@verbb/formie-vue`, `@verbb/formie-react` or the Formie web components, so every submission failed the captcha. ([#3146](https://github.com/verbb/formie/issues/3146))
+
 ## 4.0.10 - 2026-11-17
 
 ### Added
@@ -702,7 +958,7 @@
 - Remove `enableGatsbyCompatibility` and direct `templateHtml` usage from the primary GraphQL rendering path.
 - Require GraphQL submission mutations to pass the applicable submission guards and a bootstrap `requestToken` for headless transports.
 
-## 3.1.27 - 2026-05-30
+## 3.1.27 - 2026-05-30 [CRITICAL]
 
 ### Added
 - Add extra logging to GoCardless.
@@ -741,7 +997,7 @@
 ### Fixed
 - Fix GoCardless payments never completing the redirect flow or creating a mandate charge; the return URL now completes the flow, creates the payment, and polling/webhooks update status as before.
 
-## 3.1.24 - 2026-05-10
+## 3.1.24 - 2026-05-10 [CRITICAL]
 
 ### Added
 - Add `SubmissionsController:: EVENT_BEFORE_SUBMISSION_REQUEST_FORM` event.
@@ -2171,7 +2427,7 @@
 ### Fixed
 - Fix sandboxed variable access for Formie object templates.
 
-## 2.2.20 - 2026-05-10
+## 2.2.20 - 2026-05-10 [CRITICAL]
 
 ### Fixed
 - Fix an issue with Hidden fields and evaluating Twig.

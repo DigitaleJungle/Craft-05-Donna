@@ -61,6 +61,7 @@ use yii\db\ExpressionInterface;
 use yii\db\Schema;
 
 use DateTime;
+use DateTimeInterface;
 use DateTimeZone;
 
 use Faker\Generator as FakerFactory;
@@ -119,6 +120,24 @@ class Date extends FixedParentField implements SortableFieldInterface, Previewab
     {
         // We should never deal with timezones
         return DateTimeHelper::toDateTime($value, false, false);
+    }
+
+    /**
+     * GraphQL's `DateTime` scalar moves a sent date to the system time zone. Return it as written instead, for values
+     * stored as wall-clock dates and times.
+     */
+    public static function gqlMutationWallClock(DateTimeInterface $value, mixed $sent): DateTime
+    {
+        // Parse what was sent the way the scalar does, minus the conversion. Only trust it when it names the same
+        // moment the scalar parsed, in case the sent value couldn't be matched to this argument.
+        $dateTime = is_string($sent) ? self::toDateTime(Json::decodeIfJson($sent)) : false;
+
+        if (!$dateTime || $dateTime->getTimestamp() !== $value->getTimestamp()) {
+            // The scalar reads a value without an offset as UTC, so UTC gives back what was written for those.
+            $dateTime = DateTime::createFromInterface($value)->setTimezone(new DateTimeZone('UTC'));
+        }
+
+        return $dateTime;
     }
 
     public static function dbType(): string
@@ -650,6 +669,25 @@ class Date extends FixedParentField implements SortableFieldInterface, Previewab
         }
 
         if (!in_array($this->displayType, ['inputs', 'dropdowns'], true)) {
+            // Calendar and date picker values arrive whole, so check each side against the limits. A time-only
+            // value has no date to compare.
+            foreach ($dates as $date) {
+                if (!$date instanceof DateFieldValue || !DateFieldValue::hasCompleteDateParts($date->getParts())) {
+                    continue;
+                }
+
+                // The limits are wall-clock dates, so compare wall-clock parts. A value set from a DateTime keeps its
+                // time zone, which would otherwise shift it by that zone's offset.
+                $parts = $date->getParts();
+                unset($parts['timezone']);
+
+                $dateTime = DateFieldValue::partsToDateTime($parts);
+
+                if ($dateTime instanceof DateTime && $this->_addDateLimitError($element, $dateTime)) {
+                    return;
+                }
+            }
+
             return;
         }
 
@@ -683,23 +721,7 @@ class Date extends FixedParentField implements SortableFieldInterface, Previewab
             return;
         }
 
-        $minDate = $this->getMinDate();
-
-        if ($minDate instanceof DateTime && $dateTime < $minDate) {
-            $element->addError($this->valueKey(), Craft::t('formie', 'The date must be on or after {date}.', [
-                'date' => Craft::$app->getFormatter()->asDate($minDate),
-            ]));
-
-            return;
-        }
-
-        $maxDate = $this->getMaxDate();
-
-        if ($maxDate instanceof DateTime && $dateTime > $maxDate) {
-            $element->addError($this->valueKey(), Craft::t('formie', 'The date must be on or before {date}.', [
-                'date' => Craft::$app->getFormatter()->asDate($maxDate),
-            ]));
-        }
+        $this->_addDateLimitError($element, $dateTime);
     }
 
     public function validateCollectRange(ElementInterface $element): void
@@ -880,6 +902,27 @@ class Date extends FixedParentField implements SortableFieldInterface, Previewab
         return $this->normalizeValue($value, $element);
     }
 
+    /**
+     * Craft's `DateTime` scalar reads a date without an offset as UTC and converts every date to the system time
+     * zone. Read the value as sent instead, so a mutation stores the date and time a submission on the site would.
+     * Any offset is ignored rather than converted, as stored dates have no time zone and GraphQL returns them
+     * with a `+00:00` offset that must round-trip unchanged. Only the parts this field collects are kept.
+     */
+    public function normalizeGqlMutationValue(mixed $value, mixed $sent): mixed
+    {
+        if (!is_array($value)) {
+            return $this->_gqlMutationWallClockValue($value, $sent);
+        }
+
+        foreach (DateRangeFieldValue::sidePrefixes() as $side) {
+            if (array_key_exists($side, $value)) {
+                $value[$side] = $this->_gqlMutationWallClockValue($value[$side], is_array($sent) ? ($sent[$side] ?? null) : null);
+            }
+        }
+
+        return $value;
+    }
+
     public function decodeValueFromStorage(mixed $value): mixed
     {
         return FieldStorageCodec::decode($value);
@@ -902,7 +945,8 @@ class Date extends FixedParentField implements SortableFieldInterface, Previewab
             $operator = $this->minDateOffset === 'add' ? '+' : '-';
             $interval = "{$operator}{$this->minDateOffsetNumber} {$this->minDateOffsetType}";
 
-            $date = (new DateTime('now', new DateTimeZone('UTC')))->modify($interval);
+            // Today is the site's day. The limit stays a UTC wall-clock value to match how submitted parts are compared.
+            $date = new DateTime(DateTimeHelper::now()->modify($interval)->format('Y-m-d'), new DateTimeZone('UTC'));
             $date->setTime(0, 0, 0);
 
             return $date;
@@ -921,7 +965,8 @@ class Date extends FixedParentField implements SortableFieldInterface, Previewab
             $operator = $this->maxDateOffset === 'add' ? '+' : '-';
             $interval = "{$operator}{$this->maxDateOffsetNumber} {$this->maxDateOffsetType}";
 
-            $date = (new DateTime('now', new DateTimeZone('UTC')))->modify($interval);
+            // Today is the site's day. The limit stays a UTC wall-clock value to match how submitted parts are compared.
+            $date = new DateTime(DateTimeHelper::now()->modify($interval)->format('Y-m-d'), new DateTimeZone('UTC'));
             $date->setTime(23, 59, 59);
 
             return $date;
@@ -2156,12 +2201,15 @@ class Date extends FixedParentField implements SortableFieldInterface, Previewab
 
         $rule = ['type' => 'dateParts'];
 
+        // The browser shows the same messages as the server.
         if ($minDate = $this->getMinDate()) {
             $rule['minDate'] = $minDate->format('Y-m-d\TH:i:s');
+            $rule['messages']['dateMin'] = $this->_getDateLimitMessage('min', $minDate);
         }
 
         if ($maxDate = $this->getMaxDate()) {
             $rule['maxDate'] = $maxDate->format('Y-m-d\TH:i:s');
+            $rule['messages']['dateMax'] = $this->_getDateLimitMessage('max', $maxDate);
         }
 
         $validators[] = $rule;
@@ -2175,6 +2223,8 @@ class Date extends FixedParentField implements SortableFieldInterface, Previewab
             'collectMode' => $this->collectMode,
             'dateEnabled' => $this->getIsDate(),
             'timeEnabled' => $this->getIsTime(),
+            // A date picker is the `formie:date-picker` browser module, which attaches to one input the adapter renders.
+            'displayType' => $this->displayType,
         ]);
 
         if ($placeholder = $this->getEffectivePlaceholder()) {
@@ -2355,6 +2405,19 @@ class Date extends FixedParentField implements SortableFieldInterface, Previewab
         $resolved = DateTimeHelper::toDateTime($dateTime, false, false);
 
         return $resolved instanceof DateTime ? $resolved : new DateTime();
+    }
+
+    private function _gqlMutationWallClockValue(mixed $value, mixed $sent): mixed
+    {
+        if (!$value instanceof DateTimeInterface) {
+            return $value;
+        }
+
+        return self::gqlMutationWallClock($value, $sent)->format(match (true) {
+            $this->getIsDate() => 'Y-m-d',
+            $this->getIsTime() => 'H:i:s',
+            default => 'Y-m-d H:i:s',
+        });
     }
 
     private function _generateOptions(int $start, int $end, ?string $placeholder = null): array
@@ -2841,6 +2904,64 @@ class Date extends FixedParentField implements SortableFieldInterface, Previewab
     {
         foreach ($parts as $value) {
             if ($value !== null && $value !== '') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function _addDateLimitError(ElementInterface $element, DateTime $dateTime): bool
+    {
+        $minDate = $this->getMinDate();
+        $maxDate = $this->getMaxDate();
+        $beforeMin = $minDate instanceof DateTime && $dateTime < $minDate;
+        $afterMax = !$beforeMin && $maxDate instanceof DateTime && $dateTime > $maxDate;
+
+        if ((!$beforeMin && !$afterMax) || $this->_isStoredDate($element, $dateTime)) {
+            return false;
+        }
+
+        $element->addError($this->valueKey(), $beforeMin ? $this->_getDateLimitMessage('min', $minDate) : $this->_getDateLimitMessage('max', $maxDate));
+
+        return true;
+    }
+
+    private function _getDateLimitMessage(string $limit, DateTime $date): string
+    {
+        // The limits hold wall-clock values, so print their own day. A date-only string skips the formatter's time zone
+        // conversion, which would otherwise shift the day by the site's UTC offset.
+        $params = ['date' => Craft::$app->getFormatter()->asDate($date->format('Y-m-d'))];
+
+        return $limit === 'min'
+            ? Craft::t('formie', 'The date must be on or after {date}.', $params)
+            : Craft::t('formie', 'The date must be on or before {date}.', $params);
+    }
+
+    /**
+     * Limits such as "today" move, so a date this submission already has stays valid when it's saved again: a status
+     * change, marking it as spam, or a control panel edit that leaves the date alone. New or changed dates are checked.
+     */
+    private function _isStoredDate(ElementInterface $element, DateTime $dateTime): bool
+    {
+        if (!$element->id) {
+            return false;
+        }
+
+        $stored = $element::find()->id($element->id)->siteId($element->siteId)->status(null)->one()?->getFieldValue($this->valueKey());
+        $storedDates = $stored instanceof DateRangeFieldValue ? [$stored->start, $stored->end] : [$stored];
+
+        foreach ($storedDates as $storedDate) {
+            if (!$storedDate instanceof DateFieldValue) {
+                continue;
+            }
+
+            $parts = $storedDate->getParts();
+            unset($parts['timezone']);
+
+            $storedDateTime = DateFieldValue::partsToDateTime($parts);
+
+            if ($storedDateTime instanceof DateTime && $storedDateTime->format('Y-m-d H:i:s') === $dateTime->format('Y-m-d H:i:s')) {
                 return true;
             }
         }

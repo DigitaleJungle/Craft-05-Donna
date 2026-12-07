@@ -9,10 +9,12 @@ namespace craft\ckeditor;
 
 use Craft;
 use craft\base\CrossSiteCopyableFieldInterface;
+use craft\base\Element;
 use craft\base\ElementContainerFieldInterface;
 use craft\base\ElementInterface;
 use craft\base\Event;
 use craft\base\FieldInterface;
+use craft\base\McpOutputFieldInterface;
 use craft\base\MergeableFieldInterface;
 use craft\base\NestedElementInterface;
 use craft\behaviors\EventBehavior;
@@ -63,6 +65,8 @@ use craft\htmlfield\events\ModifyPurifierConfigEvent;
 use craft\htmlfield\HtmlField;
 use craft\htmlfield\HtmlFieldData;
 use craft\i18n\Locale;
+use craft\mcp\McpOutputContext;
+use craft\mcp\public\Access;
 use craft\models\CategoryGroup;
 use craft\models\EntryType;
 use craft\models\ImageTransform;
@@ -79,6 +83,7 @@ use HTMLPurifier_HTMLDefinition;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Throwable;
+use WeakMap;
 use yii\base\InvalidArgumentException;
 use yii\base\InvalidConfigException;
 use yii\validators\Validator;
@@ -90,7 +95,7 @@ use yii\validators\Validator;
  * @property CkeEntryType[] $entryTypes
  * @author Pixel & Tonic, Inc. <support@pixelandtonic.com>
  */
-class Field extends HtmlField implements ElementContainerFieldInterface, MergeableFieldInterface, CrossSiteCopyableFieldInterface
+class Field extends HtmlField implements ElementContainerFieldInterface, MergeableFieldInterface, CrossSiteCopyableFieldInterface, McpOutputFieldInterface
 {
     /**
      * @event ModifyPurifierConfigEvent The event that is triggered when creating HTML Purifier config
@@ -137,6 +142,11 @@ class Field extends HtmlField implements ElementContainerFieldInterface, Mergeab
      * @var NestedElementManager[]
      */
     private static array $entryManagers = [];
+
+    /**
+     * @var WeakMap<ElementInterface,array<int,true>>|null
+     */
+    private static ?WeakMap $pendingDuplications = null;
 
     /**
      * @inheritdoc
@@ -1245,6 +1255,9 @@ class Field extends HtmlField implements ElementContainerFieldInterface, Mergeab
             return null;
         }
 
+        // Nested entry attributes added for MCP output shouldn’t be stored
+        $value = $this->stripMcpEntryAttributes($value);
+
         // Redactor to CKEditor syntax for <figure>
         // (https://github.com/craftcms/ckeditor/issues/96)
         $value = $this->_normalizeFigures($value);
@@ -1257,6 +1270,142 @@ class Field extends HtmlField implements ElementContainerFieldInterface, Mergeab
             '<div class="page-break" style="page-break-after:always;"><span style="display:none;">&nbsp;</span></div>',
             $value,
         );
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function getMcpValue(mixed $value, ElementInterface $element, McpOutputContext $context): mixed
+    {
+        $html = $this->serializeValue($value, $element);
+
+        if (!$value instanceof FieldData || !is_string($html) || stripos($html, '<craft-entry') === false) {
+            return $html;
+        }
+
+        // Explicitly requested fields return their nested entries for MCP to expand, like Matrix fields
+        if ($context->requested) {
+            return $this->mcpChunks($value);
+        }
+
+        $entries = $value->getEntries()->indexBy('id')->all();
+        $isPublic = $context->public ? $this->publicMcpEntryFilter() : null;
+
+        return $this->replaceEntryTags($html, function(array $attributes, string $tag, string $content) use ($entries, $isPublic): string {
+            $entry = $entries[$attributes['data']['entry-id'] ?? null] ?? null;
+
+            if ($isPublic !== null && ($entry === null || !$isPublic($entry))) {
+                return '';
+            }
+
+            if ($entry === null) {
+                return $tag;
+            }
+
+            $attributes['data']['entry-type'] = $entry->getType()->handle;
+            $attributes['data']['entry-status'] = $entry->getStatus();
+
+            return Html::tag('craft-entry', $content, $attributes);
+        });
+    }
+
+    /**
+     * Returns the field value as a list of markup and nested entry chunks, for MCP to expand the entries.
+     */
+    private function mcpChunks(FieldData $value): array
+    {
+        // A copy without the field, so oEmbed content isn’t fetched and `<oembed>` tags stay as stored.
+        // The value’s own cached chunks are left untouched too.
+        $data = new FieldData($value->getRawContent(), $value->getSiteId());
+        $chunks = [];
+
+        foreach ($data->getChunks(false) as $chunk) {
+            if ($chunk instanceof Markup) {
+                $chunks[] = ['type' => 'markup', 'html' => $chunk->rawHtml];
+            } elseif ($chunk instanceof EntryChunk && ($entry = $chunk->getEntry()) !== null) {
+                $chunks[] = ['type' => 'entry', 'entry' => $entry];
+            }
+        }
+
+        return $chunks;
+    }
+
+    /**
+     * Returns a callback that determines whether the public MCP server can return a nested entry,
+     * following the same scope that it applies to nested entries.
+     */
+    private function publicMcpEntryFilter(): callable
+    {
+        try {
+            /** @var Access $access */
+            $access = Craft::$app->get('mcp')->getCapabilityContainer()->get(Access::class);
+            $approved = in_array($this->id, $access->ids('nestedEntryFields'), true);
+            $flags = $access->elementFlags();
+        } catch (Throwable) {
+            // Fail closed if the public scope can’t be determined
+            return fn(Entry $entry): bool => false;
+        }
+
+        return fn(Entry $entry): bool => (
+            $approved &&
+            !$entry->trashed &&
+            ($flags['drafts'] || !$entry->getIsDraft()) &&
+            ($flags['revisions'] || !$entry->getIsRevision()) &&
+            ($flags['inactive'] || ($entry->getStatus() === Entry::STATUS_LIVE && !$entry->archived))
+        );
+    }
+
+    /**
+     * Removes the nested entry attributes that are only added to MCP output.
+     */
+    private function stripMcpEntryAttributes(string $html): string
+    {
+        if (!str_contains($html, 'data-entry-type') && !str_contains($html, 'data-entry-status')) {
+            return $html;
+        }
+
+        return $this->replaceEntryTags($html, function(array $attributes, string $tag, string $content): string {
+            if (!isset($attributes['data']['entry-type']) && !isset($attributes['data']['entry-status'])) {
+                return $tag;
+            }
+
+            unset($attributes['data']['entry-type'], $attributes['data']['entry-status']);
+
+            return Html::tag('craft-entry', $content, $attributes);
+        });
+    }
+
+    /**
+     * Replaces each `<craft-entry>` tag in the HTML with the result of a callback,
+     * which receives the tag’s attributes, the full tag, and its inner content.
+     */
+    private function replaceEntryTags(string $html, callable $callback): string
+    {
+        $result = '';
+        $offset = 0;
+
+        while (($pos = stripos($html, '<craft-entry', $offset)) !== false) {
+            $gtPos = strpos($html, '>', $pos + 12);
+
+            if ($gtPos === false) {
+                break;
+            }
+
+            $endPos = $gtPos + 1;
+            $content = '';
+            $closePos = stripos($html, '</craft-entry>', $endPos);
+
+            if ($closePos !== false) {
+                $content = substr($html, $endPos, $closePos - $endPos);
+                $endPos = $closePos + 14;
+            }
+
+            $tag = substr($html, $pos, $endPos - $pos);
+            $result .= substr($html, $offset, $pos - $offset) . $callback(Html::parseTagAttributes($html, $pos), $tag, $content);
+            $offset = $endPos;
+        }
+
+        return $result . substr($html, $offset);
     }
 
     /**
@@ -1396,6 +1545,11 @@ class Field extends HtmlField implements ElementContainerFieldInterface, Mergeab
     {
         /** @var FieldData|null $fromValue */
         $fromValue = $from->getFieldValue($this->handle);
+        if ($fromValue === null) {
+            $to->setFieldValue($this->handle, null);
+            return;
+        }
+
         $chunks = $fromValue->getChunks(false);
         if ($chunks->contains(fn(BaseChunk $chunk) => $chunk instanceof EntryChunk)) {
             $elementsService = Craft::$app->getElements();
@@ -1535,6 +1689,22 @@ class Field extends HtmlField implements ElementContainerFieldInterface, Mergeab
     /**
      * @inheritdoc
      */
+    public function normalizeValue(mixed $value, ?ElementInterface $element = null): mixed
+    {
+        // Existing values keep their owner, even when set on another element
+        $isNew = !$value instanceof HtmlFieldData;
+        $value = parent::normalizeValue($value, $element);
+
+        if ($isNew && $value instanceof FieldData && $element) {
+            $value->setOwner($element);
+        }
+
+        return $value;
+    }
+
+    /**
+     * @inheritdoc
+     */
     protected function createFieldData(string $content, ?int $siteId): HtmlFieldData
     {
         return new FieldData($content, $siteId, $this);
@@ -1617,6 +1787,7 @@ class Field extends HtmlField implements ElementContainerFieldInterface, Mergeab
         $namespacedInputId = $view->namespaceInputId($inputId);
 
         $baseConfig = array_filter([
+            'licenseKey' => Plugin::getInstance()->getSettings()->getLicenseKey(),
             'defaultTransform' => $defaultTransform?->handle,
             'elementSiteId' => $element?->siteId,
             'accessibleFieldName' => $this->_accessibleFieldName($element),
@@ -1706,7 +1877,7 @@ class Field extends HtmlField implements ElementContainerFieldInterface, Mergeab
         [$imports, $pluginRefs, $namespaces] = CkeditorConfig::getImports(
             $event->toolbar,
             $removePlugins->all(),
-            isset($this->options) ? null : $configJs,
+            $this->resolvedOptions() !== null ? null : $configJs,
         );
         Plugin::registerCkeditorPackageBundles($view, $namespaces);
 
@@ -1922,19 +2093,29 @@ JS,
         ]);
     }
 
-    private function configJs(): string
+    /**
+     * Returns the JSON config options, whether they're stored on the field or in a JSON config file.
+     */
+    private function resolvedOptions(): ?array
     {
         if (isset($this->jsFile) && strtolower(pathinfo($this->jsFile, PATHINFO_EXTENSION)) === 'json') {
-            $this->options = self::jsonFileContents($this->jsFile);
+            return self::jsonFileContents($this->jsFile);
         }
 
-        if (isset($this->options)) {
+        return $this->options;
+    }
+
+    private function configJs(): string
+    {
+        $options = $this->resolvedOptions();
+
+        if (isset($options)) {
             // translate the placeholder text
-            if (isset($this->options['placeholder']) && is_string($this->options['placeholder'])) {
-                $this->options['placeholder'] = Craft::t('site', $this->options['placeholder']);
+            if (isset($options['placeholder']) && is_string($options['placeholder'])) {
+                $options['placeholder'] = Craft::t('site', $options['placeholder']);
             }
 
-            return Json::encode($this->options);
+            return Json::encode($options);
         }
 
         if (isset($this->jsFile)) {
@@ -2150,7 +2331,7 @@ JS;
             $offset = $startPos + strlen($tag);
         }
 
-        $previewsInData = $this->options['mediaEmbed']['previewsInData'] ?? false;
+        $previewsInData = $this->resolvedOptions()['mediaEmbed']['previewsInData'] ?? false;
 
         return preg_replace_callback(
             '/(<figure\b[^>]*>\s*)(<iframe\b([^>]*)src="([^"]+)"([^>]*)>(.*?)<\/iframe>)/i',
@@ -2677,10 +2858,11 @@ JS;
         // These will come back as indexed (key => true) arrays
         $allowedTargets = $purifierConfig->get('Attr.AllowedFrameTargets');
         $allowedRels = $purifierConfig->get('Attr.AllowedRel');
-        if (isset($this->options['link']['addTargetToExternalLinks'])) {
+        $linkOptions = $this->resolvedOptions()['link'] ?? [];
+        if (isset($linkOptions['addTargetToExternalLinks'])) {
             $allowedTargets['_blank'] = true;
         }
-        foreach ($this->options['link']['decorators'] ?? [] as $decorator) {
+        foreach ($linkOptions['decorators'] ?? [] as $decorator) {
             if (isset($decorator['attributes']['target'])) {
                 $allowedTargets[$decorator['attributes']['target']] = true;
             }
@@ -2828,10 +3010,41 @@ JS;
         $wasValueEmpty = $this->isValueEmpty($to->getFieldValue($this->handle), $to);
         parent::propagateValue($from, $to);
 
-        if (!$from->propagateAll && $wasValueEmpty) {
+        /** @var FieldData|null $value */
+        $value = $to->getFieldValue($this->handle);
+
+        // Sites with the same translation key already share the nested entries, so duplicating
+        // them leaves the content pointing at copies that end up trashed.
+        // The manager also covers every instance of this field, so an instance without
+        // nested entries must not duplicate the entries of another instance.
+        if (
+            !$from->propagateAll &&
+            $wasValueEmpty &&
+            $this->getTranslationKey($from) !== $this->getTranslationKey($to) &&
+            $value?->getChunks(false)->contains(fn(BaseChunk $chunk): bool => $chunk instanceof EntryChunk)
+        ) {
             // NestedElementManager won't duplicate the nested entries automatically,
             // because the field has a value in the target site (the HTML content), so isValueEmpty() is false.
-            self::entryManager($this)->duplicateNestedElements($from, $to, force: true);
+            // Wait until the target is saved, so every instance of the field has its value by then,
+            // and the entries are duplicated once instead of once per instance.
+            self::$pendingDuplications ??= new WeakMap();
+            $pendingFieldIds = self::$pendingDuplications[$to] ?? [];
+            if (!isset($pendingFieldIds[$this->id])) {
+                self::$pendingDuplications[$to] = $pendingFieldIds + [$this->id => true];
+                $handler = function() use ($from, $to, &$handler) {
+                    // Duplicating another field's entries saves the target again, and that save
+                    // may already have run this handler, which Yii still runs for the outer save
+                    $pendingFieldIds = self::$pendingDuplications[$to];
+                    if (!isset($pendingFieldIds[$this->id])) {
+                        return;
+                    }
+                    $to->off(Element::EVENT_AFTER_SAVE, $handler);
+                    unset($pendingFieldIds[$this->id]);
+                    self::$pendingDuplications[$to] = $pendingFieldIds;
+                    self::entryManager($this)->duplicateNestedElements($from, $to, force: true);
+                };
+                $to->on(Element::EVENT_AFTER_SAVE, $handler);
+            }
         }
 
         // when the field is translatable (e.g. for each site);

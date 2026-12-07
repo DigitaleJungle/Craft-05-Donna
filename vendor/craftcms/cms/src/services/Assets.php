@@ -19,6 +19,7 @@ use craft\db\Table;
 use craft\elements\Asset;
 use craft\elements\db\AssetQuery;
 use craft\elements\User;
+use craft\errors\AssetDisallowedExtensionException;
 use craft\errors\AssetException;
 use craft\errors\AssetOperationException;
 use craft\errors\FsException;
@@ -109,6 +110,11 @@ class Assets extends Component
     private array $_userTempFolders = [];
 
     /**
+     * @see getTempAssetUploadFs()
+     */
+    private ?FsInterface $_tempAssetUploadFs = null;
+
+    /**
      * Returns a file by its ID.
      *
      * If no site ID is passed, the asset will be returned in the current site if it exists there,
@@ -172,6 +178,14 @@ class Assets extends Component
             ]);
             $this->trigger(self::EVENT_BEFORE_REPLACE_ASSET, $event);
             $filename = $event->filename;
+        }
+
+        // The filename may be the asset's current one, which won't get validated when saving
+        $extension = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+        if (!in_array($extension, Craft::$app->getConfig()->getGeneral()->allowedFileExtensions, true)) {
+            throw new AssetDisallowedExtensionException(Craft::t('app', '“{extension}” is not an allowed file extension.', [
+                'extension' => $extension,
+            ]));
         }
 
         $asset->tempFilePath = $pathOnServer;
@@ -298,18 +312,42 @@ class Assets extends Component
 
         $volume = $folder->getVolume();
 
-        $volume->renameDirectory(rtrim($folder->path, '/'), $newName);
-        $descendantFolders = $this->getAllDescendantFolders($folder);
+        $oldFolderPath = $folder->path;
+        $volume->renameDirectory(rtrim($oldFolderPath, '/'), $newName);
 
-        foreach ($descendantFolders as $descendantFolder) {
-            $descendantFolder->path = preg_replace('#^' . $folder->path . '#', $newFolderPath, $descendantFolder->path);
-            $this->storeFolderRecord($descendantFolder);
-        }
-
-        // Now change the affected folder
         $folder->name = $newName;
         $folder->path = $newFolderPath;
         $this->storeFolderRecord($folder);
+
+        // Find the subfolders by parent ID, since their paths can differ in case from the renamed folder's
+        $parentIds = [$folder->id];
+        while ($parentIds) {
+            $childFolders = $this->findFolders(['parentId' => $parentIds]);
+            $parentIds = array_keys($childFolders);
+
+            foreach ($childFolders as $childFolder) {
+                $oldChildPath = $childFolder->path;
+                // Take the prefix by path segment, since case variants can differ in length
+                $oldPrefix = implode('/', array_slice(explode('/', $oldChildPath), 0, substr_count($oldFolderPath, '/'))) . '/';
+                if (mb_convert_case($oldPrefix, MB_CASE_FOLD) !== mb_convert_case($oldFolderPath, MB_CASE_FOLD)) {
+                    continue;
+                }
+
+                // Keep the rest of the path as stored, so it still matches the directories below the renamed one
+                $newChildPath = $newFolderPath . substr($oldChildPath, strlen($oldPrefix));
+
+                // If the prefix differs in case, the directory only moved along with the renamed one on case-insensitive storage
+                if (
+                    $oldPrefix !== $oldFolderPath &&
+                    (!$volume->directoryExists(rtrim($newChildPath, '/')) || $volume->directoryExists(rtrim($oldChildPath, '/')))
+                ) {
+                    continue;
+                }
+
+                $childFolder->path = $newChildPath;
+                $this->storeFolderRecord($childFolder);
+            }
+        }
 
         return $newName;
     }
@@ -958,7 +996,9 @@ class Assets extends Component
     {
         $handle = App::parseEnv(Craft::$app->getConfig()->getGeneral()->tempAssetUploadFs);
         if (!$handle) {
-            return new Temp();
+            // Created via the DI container, so hosts can replace it, such as with shared storage for load-balanced
+            // servers. It's reused so Assets::isTempUploadFs() can recognize it whatever its class.
+            return $this->_tempAssetUploadFs ??= Craft::createObject(Temp::class);
         }
 
         $fs = Craft::$app->getFs()->getFilesystemByHandle($handle);

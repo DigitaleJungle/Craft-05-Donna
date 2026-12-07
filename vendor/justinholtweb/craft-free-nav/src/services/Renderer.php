@@ -4,6 +4,7 @@ namespace justinholt\freenav\services;
 
 use Craft;
 use craft\helpers\Template;
+use DateTime;
 use justinholt\freenav\elements\Node;
 use justinholt\freenav\enums\Preset;
 use justinholt\freenav\FreeNav;
@@ -57,11 +58,38 @@ class Renderer extends Component
         // Get preset
         $preset = Preset::tryFrom($options['preset'] ?? 'default') ?? Preset::Default;
 
-        // Build the HTML
-        $html = $this->_renderMenu($handle, $preset, $options);
+        // Build the HTML, collecting the cache tags of every element it reads (linked elements and
+        // the items generated children list), the way Craft's `{% cache %}` tag does.
+        $elementsService = Craft::$app->getElements();
+        $elementDependency = null;
+        $collectedDuration = null;
 
-        // Store in cache
         if ($options['cache']) {
+            $elementsService->startCollectingCacheInfo();
+        }
+
+        try {
+            [$html, $changesAt] = $this->_renderMenu($handle, $preset, $options);
+        } finally {
+            if ($options['cache']) {
+                [$elementDependency, $collectedDuration] = $elementsService->stopCollectingCacheInfo();
+            }
+        }
+
+        // Store in cache, but not past the moment a linked entry goes live or expires: nothing
+        // is saved then, so nothing would clear it.
+        if ($options['cache']) {
+            $duration = (int)$options['cacheDuration'];
+
+            if ($changesAt !== null) {
+                $untilChange = max(1, $changesAt->getTimestamp() - time());
+                $duration = $duration > 0 ? min($duration, $untilChange) : $untilChange;
+            }
+
+            if (is_int($collectedDuration) && $collectedDuration > 0) {
+                $duration = $duration > 0 ? min($duration, $collectedDuration) : $collectedDuration;
+            }
+
             $siteId = (string)Craft::$app->getSites()->getCurrentSite()->id;
             $cacheKey = $this->_cacheKey($options);
             FreeNav::getInstance()->getMenuCache()->set(
@@ -69,7 +97,8 @@ class Renderer extends Component
                 $siteId,
                 $cacheKey,
                 $html,
-                $options['cacheDuration'],
+                $duration,
+                $elementDependency,
             );
         }
 
@@ -122,17 +151,20 @@ class Renderer extends Component
             }
         }
 
-        $nodes = $query->all();
+        // Generated children follow their node unless the criteria pick out part of the menu.
+        $nodes = array_intersect_key($criteria, array_flip(['level', 'limit', 'offset', 'id', 'descendantOf', 'ancestorOf'])) === []
+            ? FreeNav::getInstance()->getGeneratedNodes()->expand($query->all())
+            : $query->all();
 
         return NodeHelper::buildTree($nodes);
     }
 
     public function getActiveNode(string $handle): ?Node
     {
-        $nodes = Node::find()
+        $nodes = FreeNav::getInstance()->getGeneratedNodes()->expand(Node::find()
             ->menuHandle($handle)
             ->status('enabled')
-            ->all();
+            ->all());
 
         foreach ($nodes as $node) {
             if ($node->isCurrent()) {
@@ -143,7 +175,10 @@ class Renderer extends Component
         return null;
     }
 
-    private function _renderMenu(string $handle, Preset $preset, array $options): string
+    /**
+     * @return array{0: string, 1: ?DateTime} the HTML, and when a linked element next changes status on its own
+     */
+    private function _renderMenu(string $handle, Preset $preset, array $options): array
     {
         // Custom template override
         if (!empty($options['overrideTemplate'])) {
@@ -161,19 +196,27 @@ class Renderer extends Component
             $query->level('<= ' . $options['maxLevel']);
         }
 
-        $nodes = $query->all();
+        $nodes = FreeNav::getInstance()->getGeneratedNodes()->expand($query->all(), ($options['maxLevel'] ?? null) ? (int)$options['maxLevel'] : null);
+        $changesAt = null;
 
-        // Filter by visibility
-        if ($options['visibilityCheck']) {
-            $nodes = array_filter($nodes, fn(Node $node) => $node->isVisible());
+        foreach ($nodes as $node) {
+            $date = $node->getLinkedElementStatusChangeDate();
 
-            // Presets nest by level, so drop the descendants of any node that was
-            // filtered out instead of letting them surface as their own top-level items
-            $nodes = NodeHelper::flattenTree(NodeHelper::buildTree(array_values($nodes)));
+            if ($date !== null && ($changesAt === null || $date < $changesAt)) {
+                $changesAt = $date;
+            }
         }
 
+        // Without the visibility check, rules are skipped, but a node whose linked element isn't
+        // live is still dropped: it would be a link to a 404.
+        $nodes = array_filter($nodes, fn(Node $node) => $options['visibilityCheck'] ? $node->isVisible() : $node->isLinkedElementLive());
+
+        // Presets nest by level, so drop the descendants of any node that was
+        // filtered out instead of letting them surface as their own top-level items
+        $nodes = NodeHelper::flattenTree(NodeHelper::buildTree(array_values($nodes)));
+
         if (empty($nodes)) {
-            return '';
+            return ['', $changesAt];
         }
 
         $menu = FreeNav::getInstance()->getMenus()->getMenuByHandle($handle);
@@ -197,6 +240,6 @@ class Renderer extends Component
             $view->setTemplateMode($oldTemplateMode);
         }
 
-        return $html;
+        return [$html, $changesAt];
     }
 }

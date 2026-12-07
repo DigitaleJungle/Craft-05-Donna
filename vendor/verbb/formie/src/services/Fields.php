@@ -176,6 +176,7 @@ class Fields extends Component
     private ?array $_reservedHandles = null;
     private array $_definitionIdsBeingDeleted = [];
     private int $_fieldSaveBatchDepth = 0;
+    private bool $_perFormSettingsStored = false;
     private bool $_fieldCachesDirty = false;
 
 
@@ -866,6 +867,19 @@ class Fields extends Component
         }
 
         return $fields;
+    }
+
+    public function getSyncedDefinitionIdFromToken(string $token, ?int $formId): ?int
+    {
+        $signed = $token !== '' ? Craft::$app->getSecurity()->validateData($token) : false;
+        $grant = $signed ? Json::decode($signed) : [];
+
+        // A selection only grants the definition to the form and user it was made for.
+        if (!is_array($grant) || ($grant['purpose'] ?? null) !== 'field-definition' || ($grant['formId'] ?? null) !== $formId || ($grant['userId'] ?? null) !== Craft::$app->getUser()->getId()) {
+            return null;
+        }
+
+        return (int)($grant['definitionId'] ?? 0) ?: null;
     }
 
     public function createField(array $config = []): FieldInterface
@@ -1751,6 +1765,9 @@ class Fields extends Component
                 $field->handle = $definitionRecord->handle;
             }
 
+            // An upgrade saves layouts before the updates that convert older tokens, which read them from definitions.
+            $storesPerFormSettings = $this->_storesPerFormSettings();
+
             $skipSharedDefinitionUpdate = $definitionId && (
                 $context->syncedFieldImport?->keepsDefinition($definitionId)
                 || isset($context->savedDefinitions[$definitionId])
@@ -1763,7 +1780,7 @@ class Fields extends Component
                 $definitionRecord->label = $field->label;
                 $definitionRecord->handle = $field->handle;
                 $definitionRecord->type = $field->type;
-                $definitionRecord->settings = Json::encode($field->getDefinitionSettings());
+                $definitionRecord->settings = Json::encode($storesPerFormSettings ? $field->getDefinitionSettings() : array_diff_key($field->getSettings(), ['required' => true]));
 
                 // Check if this is a missing field, and swap back its type.
                 // This can commonly happen during a migration, not really from normal use.
@@ -1775,6 +1792,17 @@ class Fields extends Component
 
                 if (!$definitionId && $context->syncedFieldImport?->allowsLink($field)) {
                     $definitionRecord->uid = $field->definitionUid;
+                }
+
+                // A definition saved before conditions and formulas moved to placements can still hold them, such as for
+                // a field type that was unavailable during the update. Give the other placements their copy first.
+                if ($storesPerFormSettings && $definitionId && !($field instanceof MissingField) && is_array($previousDefinitionSettings)) {
+                    $previous = is_array($previousDefinitionSettings['__formieMissingSettings'] ?? null) ? $previousDefinitionSettings['__formieMissingSettings'] : $previousDefinitionSettings;
+                    $leftover = array_intersect_key($previous, $field->getInstanceSettings());
+
+                    if ($leftover) {
+                        $this->_copyDefinitionSettingsToInstances((int)$definitionId, $field->id ? (int)$field->id : null, $leftover);
+                    }
                 }
 
                 $definitionRecord->save(false);
@@ -1799,7 +1827,7 @@ class Fields extends Component
             $instanceRecord->rowId = $field->rowId;
             $instanceRecord->sortOrder = $field->sortOrder;
             $instanceRecord->reference = $field->reference ?: StringHelper::UUID();
-            $instanceRecord->settings = Json::encode($field->getInstanceSettings());
+            $instanceRecord->settings = Json::encode($storesPerFormSettings ? $field->getInstanceSettings() : ['required' => $field->required]);
 
             if ($field->uid) {
                 $instanceRecord->uid = $field->uid;
@@ -1879,7 +1907,7 @@ class Fields extends Component
     public function checkRequiredPlugin(FieldInterface $field): bool
     {
         foreach ($field::getRequiredPlugins() as $requiredPlugin) {
-            $version = $requiredPlugin['version'] ?? 0;
+            $version = $requiredPlugin['version'] ?? null;
             $handle = $requiredPlugin['handle'] ?? '';
 
             if ($handle) {
@@ -1889,7 +1917,8 @@ class Fields extends Component
 
                 $plugin = Craft::$app->getPlugins()->getPlugin($handle);
 
-                if (version_compare($plugin->getVersion(), $version, '<')) {
+                // Only compare declared minimums, as a branch install such as `dev-main` sorts below any number
+                if ($version !== null && version_compare($plugin->getVersion(), $version, '<')) {
                     throw new MissingComponentException();
                 }
             }
@@ -2055,6 +2084,7 @@ class Fields extends Component
 
     public function resetFieldRegistryCache(): void
     {
+        $this->_perFormSettingsStored = false;
         $this->_resetFieldCaches();
     }
 
@@ -2709,6 +2739,45 @@ class Fields extends Component
 
         if ($this->_fieldSaveBatchDepth === 0 && $this->_fieldCachesDirty) {
             $this->_flushFieldCaches();
+        }
+    }
+
+    /**
+     * Whether each form keeps its own conditions, formulas and other settings that refer to its fields. They stay on
+     * the field definition until the update that moves them has run, so earlier updates still find them there.
+     */
+    private function _storesPerFormSettings(): bool
+    {
+        // Once the update has run it stays run, so only keep asking while it hasn't.
+        return $this->_perFormSettingsStored = $this->_perFormSettingsStored || (new Query())
+            ->from(CraftTable::MIGRATIONS)
+            ->where(['track' => 'plugin:formie', 'name' => 'm261124_000000_per_form_field_settings'])
+            ->exists();
+    }
+
+    private function _copyDefinitionSettingsToInstances(int $definitionId, ?int $exceptId, array $settings): void
+    {
+        $query = (new Query())
+            ->select(['id', 'settings'])
+            ->from(Table::FORMIE_FORM_FIELDS)
+            ->where(['fieldId' => $definitionId]);
+
+        if ($exceptId) {
+            $query->andWhere(['not', ['id' => $exceptId]]);
+        }
+
+        foreach ($query->all() as $row) {
+            $instance = Json::decodeIfJson($row['settings'] ?? null);
+            $instance = is_array($instance) ? $instance : [];
+
+            // Only fill gaps. A placement that has its own value already keeps it.
+            $merged = $instance + $settings;
+
+            if ($merged !== $instance) {
+                Craft::$app->getDb()->createCommand()
+                    ->update(Table::FORMIE_FORM_FIELDS, ['settings' => Json::encode($merged)], ['id' => $row['id']])
+                    ->execute();
+            }
         }
     }
 

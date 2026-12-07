@@ -180,11 +180,44 @@ class Payment extends Field
         return true;
     }
 
+    public function getInstanceSettings(): array
+    {
+        // Amounts, currencies, descriptions and billing details can take values from other fields in this form,
+        // so each placement keeps its own provider settings, along with the provider they belong to.
+        return array_merge(parent::getInstanceSettings(), [
+            'paymentIntegration' => $this->paymentIntegration,
+            'paymentIntegrationType' => $this->paymentIntegrationType,
+            'providerSettings' => $this->providerSettings,
+        ]);
+    }
+
+    public function applyInstanceSettings(array|string|null $settings): void
+    {
+        parent::applyInstanceSettings($settings);
+
+        $settings = is_string($settings) ? Json::decodeIfJson($settings) : $settings;
+
+        if (!is_array($settings)) {
+            return;
+        }
+
+        foreach (['paymentIntegration', 'paymentIntegrationType'] as $key) {
+            if (array_key_exists($key, $settings)) {
+                $this->$key = is_string($settings[$key]) ? $settings[$key] : null;
+            }
+        }
+
+        if (array_key_exists('providerSettings', $settings)) {
+            $this->providerSettings = is_array($settings['providerSettings']) ? $settings['providerSettings'] : [];
+        }
+    }
+
     public function getProviderSettingsSchemaForHandle(string $handle, string $schemaGroup): array
     {
         $integration = $this->_getPaymentIntegrationByHandle($handle);
 
-        if (!$integration || !method_exists($integration, $schemaGroup)) {
+        // The builder names the schema group, so only the integration's form builder schema methods can be called.
+        if (!$integration || !preg_match('/\AdefineFormBuilder[A-Za-z]*Schema\z/', $schemaGroup) || !method_exists($integration, $schemaGroup)) {
             return [];
         }
 
@@ -412,6 +445,8 @@ class Payment extends Field
     {
         return array_merge(parent::defineClientRenderedInput(), [
             'integration' => $this->paymentIntegration,
+            // The provider's own markup, which its browser module mounts into, as in server-rendered forms.
+            'html' => (string)$this->getPaymentHtml(),
         ]);
     }
 

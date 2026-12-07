@@ -1,0 +1,61 @@
+columnSuffix: null
+handle: translations
+instructions: null
+name: Vertalingen
+searchable: false
+settings:
+  addRowLabel: 'Nieuwe vertaling'
+  columns:
+    __assoc__:
+      -
+        - col1
+        -
+          __assoc__:
+            -
+              - heading
+              - Value
+            -
+              - handle
+              - key
+            -
+              - width
+              - ''
+            -
+              - type
+              - singleline
+      -
+        - col2
+        -
+          __assoc__:
+            -
+              - heading
+              - Translation
+            -
+              - handle
+              - trans
+            -
+              - width
+              - ''
+            -
+              - type
+              - singleline
+  defaults:
+    -
+      __assoc__:
+        -
+          - col1
+          - ''
+        -
+          - col2
+          - ''
+        -
+          - rowId
+          - 7520a1cd-4596-4380-84dd-b82f9d816680
+  maxRows: null
+  minRows: null
+  staticRows: false
+tip: null
+translationKeyFormat: null
+translationMethod: language
+type: craft\fields\Table
+warning: null

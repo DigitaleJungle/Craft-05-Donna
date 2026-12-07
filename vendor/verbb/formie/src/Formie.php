@@ -22,13 +22,18 @@ use verbb\formie\gql\queries\ClientFormQuery;
 use verbb\formie\gql\queries\FormQuery;
 use verbb\formie\gql\queries\HtmlFormQuery;
 use verbb\formie\gql\queries\SubmissionQuery;
+use verbb\formie\gql\resolvers\mutations\SubmissionResolver;
 use verbb\formie\helpers\CrossOriginRequestHelper;
 use verbb\formie\helpers\FieldBuilderPolicy;
 use verbb\formie\helpers\Gql as GqlHelper;
+use verbb\formie\helpers\McpHelper;
 use verbb\formie\helpers\Plugin as PluginHelper;
 use verbb\formie\helpers\ProjectConfigHelper;
 use verbb\formie\integrations\feedme\elements\Submission as FeedMeSubmission;
 use verbb\formie\integrations\link\FormLinkType;
+use verbb\formie\integrations\mcp\FormieMcpTools;
+use verbb\formie\integrations\mcp\FormMcpAdapter;
+use verbb\formie\integrations\mcp\SubmissionMcpAdapter;
 use verbb\formie\jobs\DebuggableJobInterface;
 use verbb\formie\models\Settings;
 use verbb\formie\services\CaptchaProviders as CaptchaProvidersService;
@@ -47,6 +52,7 @@ use verbb\formie\web\twig\Extension;
 use verbb\formie\widgets\RecentSubmissions;
 
 use Craft;
+use craft\base\Element;
 use craft\base\Plugin;
 use craft\console\Application as ConsoleApplication;
 use craft\console\Controller as ConsoleController;
@@ -57,6 +63,7 @@ use craft\elements\exporters\Expanded;
 use craft\elements\exporters\Raw;
 use craft\elements\User as UserElement;
 use craft\enums\CmsEdition;
+use craft\events\ConfigEvent;
 use craft\events\DefineConsoleActionsEvent;
 use craft\events\DefineElementDeletionBlockersEvent;
 use craft\events\ExecuteGqlQueryEvent;
@@ -76,6 +83,9 @@ use craft\events\RegisterUserPermissionsEvent;
 use craft\fields\Link;
 use craft\helpers\Cp;
 use craft\helpers\UrlHelper;
+use craft\mcp\elements\ElementAdapterRegistry;
+use craft\mcp\events\ElementSerializing;
+use craft\mcp\serializers\ElementSerializer;
 use craft\queue\Queue;
 use craft\services\Dashboard;
 use craft\services\Elements;
@@ -83,9 +93,11 @@ use craft\services\ElementSources;
 use craft\services\Fields;
 use craft\services\Gc;
 use craft\services\Gql;
+use craft\services\Mcp;
 use craft\services\Plugins;
 use craft\services\ProjectConfig;
 use craft\services\Search;
+use craft\services\Sites;
 use craft\services\SystemMessages;
 use craft\services\UserPermissions;
 use craft\web\twig\variables\CraftVariable;
@@ -94,6 +106,7 @@ use craft\web\View;
 
 use yii\base\Controller;
 use yii\base\Event;
+use yii\base\ModelEvent;
 use yii\queue\ExecEvent;
 use yii\web\Response as WebResponse;
 
@@ -123,7 +136,7 @@ class Formie extends Plugin
 
     public bool $hasCpSection = true;
     public bool $hasCpSettings = true;
-    public string $schemaVersion = '4.0.111';
+    public string $schemaVersion = '4.0.120';
     public string $minVersionRequired = '2.1.5';
 
 
@@ -149,6 +162,7 @@ class Formie extends Plugin
         $this->_registerProjectConfigEventHandlers();
         $this->_registerEmailMessages();
         $this->_registerTemplateRoots();
+        $this->_registerMcpSupport();
 
         if (Craft::$app->getRequest()->getIsCpRequest()) {
             $this->_registerCpRoutes();
@@ -281,6 +295,42 @@ class Formie extends Plugin
 
     // Private Methods
     // =========================================================================
+
+    private function _registerMcpSupport(): void
+    {
+        // Craft's MCP server arrived in 5.12, after Formie's minimum Craft version. Submission field values
+        // rely on the nested element serializer added in 5.12.1.
+        if (!class_exists(ElementAdapterRegistry::class) || !method_exists(ElementSerializer::class, 'serializeNestedValue')) {
+            return;
+        }
+
+        Event::on(ElementAdapterRegistry::class, ElementAdapterRegistry::EVENT_REGISTER_ADAPTERS, function(RegisterComponentTypesEvent $event) {
+            $event->types[] = FormMcpAdapter::class;
+            $event->types[] = SubmissionMcpAdapter::class;
+        });
+
+        Event::on(Mcp::class, Mcp::EVENT_REGISTER_CAPABILITY_TYPES, function(RegisterComponentTypesEvent $event) {
+            $event->types[] = FormieMcpTools::class;
+        });
+
+        // Craft serializes elements as every attribute they have, including in its own `search_query` tool,
+        // so Formie elements get the same shape as the adapters return wherever MCP serializes them.
+        Event::on(ElementSerializer::class, ElementSerializer::EVENT_SERIALIZING, function(ElementSerializing $event) {
+            $data = McpHelper::serializedData($event->element, $event->serializedData, $event->public);
+
+            if ($data !== null) {
+                $event->serializedData = $data;
+            }
+        });
+
+        // Craft's `elements_restore` tool bypasses the adapter, so keep forms read-only over MCP here.
+        Event::on(Form::class, Element::EVENT_BEFORE_RESTORE, function(ModelEvent $event) {
+            if (McpHelper::isMcpRequest()) {
+                $event->sender->addError('id', Craft::t('formie', 'Forms are read-only over MCP. Restore them in the control panel.'));
+                $event->isValid = false;
+            }
+        });
+    }
 
     private function _registerTwigExtensions(): void
     {
@@ -613,6 +663,14 @@ class Formie extends Plugin
             }
         });
 
+        // Resolvers only see variables after their scalars have parsed them. Keep them as sent, so submission
+        // mutations can read dates without the `DateTime` scalar's time zone conversion.
+        Event::on(Gql::class, Gql::EVENT_BEFORE_EXECUTE_GQL_QUERY, function(ExecuteGqlQueryEvent $event): void {
+            if (is_array($event->context)) {
+                $event->context[SubmissionResolver::CONTEXT_SENT_VARIABLES] = $event->variables ?? [];
+            }
+        });
+
         // Strip GraphQL validation "Did you mean" hints when devMode is off (Craft passes the same flag
         // into Gql::executeQuery() for validation rule selection; some rules still leak suggestions).
         Event::on(Gql::class, Gql::EVENT_AFTER_EXECUTE_GQL_QUERY, function(ExecuteGqlQueryEvent $event): void {
@@ -799,6 +857,22 @@ class Formie extends Plugin
         Event::on(ProjectConfig::class, ProjectConfig::EVENT_REBUILD, function(RebuildConfigEvent $event) {
             $event->config['formie'] = ProjectConfigHelper::rebuildProjectConfig();
         });
+
+        // Craft removes a non-localized element's other site rows when the primary site changes.
+        // Forms keep a row per available site, so record them before Craft applies a site change.
+        $sitePropagation = $this->getFormSitePropagation();
+
+        foreach ([ProjectConfig::EVENT_ADD_ITEM, ProjectConfig::EVENT_UPDATE_ITEM] as $eventName) {
+            $projectConfigService->on($eventName, function(ConfigEvent $event) use ($sitePropagation) {
+                if (str_starts_with($event->path, ProjectConfig::PATH_SITES . '.')) {
+                    $sitePropagation->snapshotFormSiteRows();
+                }
+            }, null, false);
+        }
+
+        Event::on(Sites::class, Sites::EVENT_AFTER_CHANGE_PRIMARY_SITE, function() use ($sitePropagation) {
+            $sitePropagation->restoreFormSiteRows();
+        });
     }
 
     private function _registerEmailMessages(): void
@@ -847,7 +921,11 @@ class Formie extends Plugin
 
             $event->exporters = array_values($event->exporters);
 
-            $event->exporters[] = FormExport::class;
+            // The export includes notifications and settings that viewing a form doesn't
+            // reveal. Craft only runs exporters listed here, so this also guards the action.
+            if ($this->getPermissions()->canExportForms(Craft::$app->getUser()->getIdentity())) {
+                $event->exporters[] = FormExport::class;
+            }
         });
     }
 

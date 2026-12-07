@@ -262,6 +262,8 @@ class ImportExportHelper
             }
 
             $form->setTemplate($template);
+        } else {
+            $form->setTemplate(null);
         }
 
         if ($notifications !== null) {
@@ -290,6 +292,8 @@ class ImportExportHelper
                     }
 
                     $notification->setTemplate($template);
+                } else {
+                    $notification->setTemplate(null);
                 }
 
                 if ($pdfTemplate) {
@@ -301,6 +305,8 @@ class ImportExportHelper
                     }
 
                     $notification->setPdfTemplate($template);
+                } else {
+                    $notification->setPdfTemplate(null);
                 }
 
                 $allNotifications[] = $notification;
@@ -332,6 +338,10 @@ class ImportExportHelper
 
         if ($existing && !Formie::$plugin->getPermissions()->canManageForm($user, $existing)) {
             throw new ForbiddenHttpException('User is not permitted to update this form');
+        }
+
+        if ($existing && ($deniedGroup = self::_getDeniedImportGroup($data, $existing, $user)) !== null) {
+            throw new ForbiddenHttpException(Craft::t('formie', 'You don’t have permission to move this form to the “{group}” form group.', ['group' => $deniedGroup]));
         }
 
         return self::_import($data, $existing, $user, $syncedFields);
@@ -380,6 +390,7 @@ class ImportExportHelper
 
     public static function planImport(array $data, ?Form $form = null, ?UserElement $user = null): array
     {
+        $deniedGroup = $form && $user ? self::_getDeniedImportGroup($data, $form, $user) : null;
         $requested = $data;
         $data = self::_applyDependencyDocuments($data);
         $serializer = new FormSerializer();
@@ -456,7 +467,49 @@ class ImportExportHelper
             $removals['notifications'] = array_map(fn($notification) => (string)$notification->name, $removedNotifications);
         }
 
-        return ['removals' => $removals, 'syncedFieldRelinks' => $serializer->syncedFieldRelinks, 'syncedFields' => (new SyncedFieldImport($data, [], $user))->preview(), 'warnings' => $warnings, 'missingTypes' => array_values(array_unique($serializer->missingTypes)), 'dependencies' => $resources, 'changes' => $serializer->changes];
+        return ['removals' => $removals, 'syncedFieldRelinks' => $serializer->syncedFieldRelinks, 'syncedFields' => (new SyncedFieldImport($data, [], $user))->preview(), 'warnings' => $warnings, 'missingTypes' => array_values(array_unique($serializer->missingTypes)), 'dependencies' => $resources, 'changes' => $serializer->changes, 'deniedGroup' => $deniedGroup];
+    }
+
+    /**
+     * Returns the name of the form group an update would move the form into, when the user can't manage forms there.
+     */
+    private static function _getDeniedImportGroup(array $data, Form $form, UserElement $user): ?string
+    {
+        $permissions = Formie::$plugin->getPermissions();
+
+        foreach (self::getDependencyDocuments($data) as $dependency) {
+            if ($dependency['kind'] !== 'group') {
+                continue;
+            }
+
+            $config = $dependency['config'];
+            $group = self::_resolveResource('group', $config);
+
+            if ($group && (int)$group->id === (int)$form->groupId) {
+                continue;
+            }
+
+            // A missing group is created by the import, so check the handle it will have. Without one, saving the group reports the error.
+            if (!$group) {
+                if ((string)($config['handle'] ?? '') === '') {
+                    continue;
+                }
+
+                $group = new FormGroup([
+                    'name' => (string)($config['name'] ?? ''),
+                    'handle' => (string)$config['handle'],
+                ]);
+            }
+
+            // As in the form builder, a dedicated manage grant for the form doesn't extend to other groups.
+            if ($permissions->canManageFormInGroup($user, $group)) {
+                continue;
+            }
+
+            return $group->name ?: $group->handle;
+        }
+
+        return null;
     }
 
     private static function _removedFieldLabels(array $fields, array $removed, string $prefix = ''): array

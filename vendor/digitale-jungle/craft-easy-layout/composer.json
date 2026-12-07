@@ -1,0 +1,68 @@
+{
+  "name": "digitale-jungle/craft-easy-layout",
+  "description": "Let editors drag, resize, and arrange nested entries on a visual grid.",
+  "version": "1.0.1",
+  "type": "craft-plugin",
+  "keywords": [
+    "craft",
+    "cms",
+    "craftcms",
+    "craft-plugin",
+    "field",
+    "fields",
+    "grid",
+    "layout",
+    "gridstack",
+    "drag-and-drop",
+    "nested-entries"
+  ],
+  "license": "proprietary",
+  "support": {
+    "email": "david@digitalejungle.be",
+    "issues": "https://github.com/DigitaleJungle/craft-easy-layout/issues",
+    "source": "https://github.com/DigitaleJungle/craft-easy-layout",
+    "docs": "https://github.com/DigitaleJungle/craft-easy-layout/blob/main/README.md"
+  },
+  "require": {
+    "php": ">=8.2",
+    "craftcms/cms": "^5.0.0"
+  },
+  "require-dev": {
+    "craftcms/ecs": "dev-main#3823f989668e12a85ba681f8c7f3fd8488e23066",
+    "craftcms/phpstan": "dev-main#ea74f70557e8efeda2fba6e273d6567b333a9d90",
+    "phpstan/phpstan": "^2.0",
+    "phpunit/phpunit": "^10"
+  },
+  "autoload": {
+    "psr-4": {
+      "digitalejungle\\crafteasylayout\\": "src/"
+    }
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "digitalejungle\\crafteasylayout\\tests\\": "tests/"
+    }
+  },
+  "extra": {
+    "handle": "easy-layout",
+    "name": "Easy Layout",
+    "developer": "Digitale Jungle",
+    "developerUrl": "https://digitalejungle.be"
+  },
+  "scripts": {
+    "check-cs": "ecs check --ansi",
+    "fix-cs": "ecs check --ansi --fix",
+    "phpstan": "phpstan --memory-limit=1G",
+    "test": "phpunit"
+  },
+  "config": {
+    "sort-packages": true,
+    "platform": {
+      "php": "8.2"
+    },
+    "allow-plugins": {
+      "yiisoft/yii2-composer": true,
+      "craftcms/plugin-installer": true
+    }
+  }
+}

@@ -20,6 +20,7 @@ use Craft;
 use craft\db\Query;
 use craft\enums\CmsEdition;
 use craft\errors\InvalidElementException;
+use craft\errors\UnsupportedSiteException;
 use craft\helpers\Cp;
 use craft\helpers\Html;
 use craft\helpers\Json;
@@ -112,8 +113,6 @@ class FormsController extends Controller
     {
         $this->requirePermission('formie-accessForms');
 
-        Plugin::registerCpFormsIndexAssets();
-
         $canCreateForms = Craft::$app->getUser()->checkPermission('formie-createForms');
         $editableFormGroups = [];
 
@@ -127,6 +126,20 @@ class FormsController extends Controller
                 ];
             }
         }
+
+        // Until the first form exists, the index is one empty state. Trashed forms keep their row, so they count.
+        if (!(new Query())->from(Table::FORMIE_FORMS)->exists()) {
+            // The index's header menu only offers groups it lists as sources, which leaves out groups the user or the
+            // current site can't use.
+            $sourceKeys = array_column(Form::defineSources('index'), 'key');
+
+            return $this->renderTemplate('formie/forms/_first-run', [
+                'canCreateForms' => $canCreateForms,
+                'editableFormGroups' => array_values(array_filter($editableFormGroups, fn(array $group) => in_array('group:' . $group['uid'], $sourceKeys, true))),
+            ]);
+        }
+
+        Plugin::registerCpFormsIndexAssets();
 
         return $this->renderTemplate('formie/forms/index', [
             'canCreateForms' => $canCreateForms,
@@ -477,9 +490,18 @@ class FormsController extends Controller
                     throw new BadRequestHttpException('Invalid field translations.');
                 }
 
-                $allowedIds = Formie::$plugin->getFieldSiteOverrides()->collectFieldDefinitionIds($persistedForm);
+                $fieldSiteOverrides = Formie::$plugin->getFieldSiteOverrides();
+                $allowedIds = $fieldSiteOverrides->collectFieldDefinitionIds($persistedForm);
+                $outsideIds = array_diff_key($fieldOverrides, array_fill_keys($allowedIds, true));
 
-                if (array_diff_key($fieldOverrides, array_fill_keys($allowedIds, true)) !== []) {
+                // A synced field added in this save can be translated with the selection that adds it.
+                if ($outsideIds !== []) {
+                    $pages = Json::decodeIfJson($request->getBodyParam('pages', []));
+                    $syncedIds = is_array($pages) ? $fieldSiteOverrides->collectSyncedDefinitionIdsFromBuilderPages($pages, $formId) : [];
+                    $outsideIds = array_diff_key($outsideIds, array_fill_keys($syncedIds, true));
+                }
+
+                if ($outsideIds !== []) {
                     throw new ForbiddenHttpException('Field translations are outside this form.');
                 }
             }
@@ -496,6 +518,11 @@ class FormsController extends Controller
             $this->requirePermission('formie-createForms');
         } else {
             if (!$currentUser || !Formie::$plugin->getPermissions()->canManageForm($currentUser, $form)) {
+                throw new ForbiddenHttpException('User is not permitted to perform this action');
+            }
+
+            // A form's own manage grant doesn't extend to other groups, so moving it needs permission on the new group.
+            if ($formId && !$saveAsNew && (int)$persistedForm->groupId !== (int)$form->groupId && !Formie::$plugin->getPermissions()->canManageFormInGroup($currentUser, $form->getGroup())) {
                 throw new ForbiddenHttpException('User is not permitted to perform this action');
             }
         }
@@ -539,9 +566,28 @@ class FormsController extends Controller
         if ($saveAsNew) {
             $this->requirePermission('formie-createForms');
 
+            $transaction = Craft::$app->getDb()->beginTransaction();
+
             try {
                 $duplicatedForm = Craft::$app->getElements()->duplicateElement($form, $form->getDuplicateAttributes());
+                $translations = $request->getBodyParam('translations');
+
+                if (is_string($translations)) {
+                    $translations = Json::decodeIfJson($translations);
+                }
+
+                // The copy keeps this site's unsaved translations, as saving the form would.
+                if ($formId && $siteOverrides->isEnabled() && $siteId !== $sourceSiteId && is_array($translations)) {
+                    if (!$canTranslateNotifications) {
+                        unset($translations['notifications']);
+                    }
+
+                    Formie::$plugin->getStencils()->materializeTranslationsForCopy($form, $duplicatedForm, $siteId, $translations);
+                }
+
+                $transaction->commit();
             } catch (InvalidElementException $e) {
+                $transaction->rollBack();
                 $errors = $e->element->getErrors();
 
                 Formie::error('Couldn\'t save form as new - {e}.', ['e' => Json::encode($errors)]);
@@ -560,6 +606,8 @@ class FormsController extends Controller
 
                 return null;
             } catch (Throwable $e) {
+                $transaction->rollBack();
+
                 Formie::error('Couldn\'t save form as new - {message}', [
                     'message' => $e->getMessage(),
                 ]);
@@ -616,7 +664,15 @@ class FormsController extends Controller
             return $this->redirectToPostedUrl($duplicatedForm);
         }
 
-        if (!Craft::$app->getElements()->saveElement($form)) {
+        try {
+            $saved = Craft::$app->getElements()->saveElement($form);
+        } catch (UnsupportedSiteException) {
+            // The group's policy can still leave out the site the form is being saved in. Craft throws this before writing anything.
+            $form->addError('groupId', Craft::t('formie', 'This form can’t be enabled on the selected site under the group’s propagation policy.'));
+            $saved = false;
+        }
+
+        if (!$saved) {
             Formie::error('Couldn\'t save form - {e}.', ['e' => Json::encode($form->getErrors())]);
 
             if ($this->request->getAcceptsJson()) {
@@ -770,6 +826,23 @@ class FormsController extends Controller
         // Populate the stencil data with data prepped for the form
         $stencil->data->populateFormData($form);
         Formie::$plugin->getStencils()->populateTranslationBundlesFromForm($stencil, $form);
+
+        $siteId = (int)$this->request->getParam('siteId');
+        $site = $siteId ? Craft::$app->getSites()->getSiteById($siteId) : null;
+        $translations = $this->request->getBodyParam('translations');
+
+        if (is_string($translations)) {
+            $translations = Json::decodeIfJson($translations);
+        }
+
+        // A secondary site's builder posts source content and that site's translations separately.
+        if ($site && $sourceId && is_array($translations) && $user->can('editSite:' . $site->uid)) {
+            Formie::$plugin->getStencils()->populateTranslationBundleFromBuilder($stencil, $form, $siteId, $translations);
+        }
+
+        // The redirect entry is stored outside the stencil data.
+        $stencil->redirectEntryId = $form->redirectEntryId;
+        $stencil->redirectEntrySiteId = $form->redirectEntrySiteId;
 
         // Don't validate the handle.
         $form->handle .= random_int(0, mt_getrandmax());

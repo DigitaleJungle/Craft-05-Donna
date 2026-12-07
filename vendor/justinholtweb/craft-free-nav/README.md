@@ -32,7 +32,7 @@ FreeNav provides everything you need to manage navigation in Craft CMS, for free
 - **Multiple Node Types** — Entry, category, asset, Commerce product, custom URL, passive (no-link), and site nodes
 - **Conditional Visibility** — Show/hide nodes based on user group, logged-in state, URL segments, or entry type
 - **Built-in Cache** — Intelligent per-menu cache with automatic invalidation via tagged dependencies
-- **Icon & Badge Support** — Native icon class and badge text fields on every node
+- **Icon & Badge Support** — Pick an icon from Craft's icon picker (printed as inline SVG) or give an icon class, plus badge text, on every node
 - **Template Presets** — 6 ready-to-use render presets: default, dropdown, sidebar, breadcrumb, footer, mega menu
 - **JSON Import/Export** — Export and import full menu structures with element UID portability
 - **ARIA Accessibility** — Built-in accessible markup with `aria-current`, `aria-expanded`, `aria-haspopup`, and `role` attributes
@@ -43,6 +43,7 @@ FreeNav provides everything you need to manage navigation in Craft CMS, for free
 - **Project Config** — Menu definitions stored in Project Config for environment portability
 - **Permissions** — Granular user permissions (manage menus, edit nodes, delete nodes — per-menu)
 - **Element Syncing** — Node titles and URLs auto-update when linked entries/categories change
+- **Generated Children** — A node can list a section's entries, a category group or a Commerce product type as its children, kept up to date without being stored
 - **Menu Field Type** — Drop a menu selector into any entry type
 - **Extensible** — Event hooks for custom node types, visibility rules, active state overrides, and render modification
 
@@ -84,6 +85,12 @@ Click **Build** on your menu. Use the slide-out panel to add nodes:
 - **Passive** — A non-linking label (great for dropdown group headings)
 
 Drag nodes to reorder. Nest them for submenus.
+
+Click **Edit** on a node for the rest of its settings: CSS classes, URL suffix, new window, badge, and
+
+- **Icon** — Craft's icon picker, limited to the free Font Awesome icons (Craft's Pro icons are licensed for the control panel only). It prints as an inline SVG sized to the text; the older **Icon Class** field still works and is used when no icon is picked.
+- **Custom Attributes** — a Key / Value table of HTML attributes for the link. Only safe names are accepted: `data-*`, `aria-*`, `title`, `rel`, `id`, `lang`, `role`, `itemprop` and similar.
+- **Visibility Rules** — Craft's condition builder (see [Conditional Visibility](#conditional-visibility)).
 
 ### 3. Render in Templates
 
@@ -228,6 +235,15 @@ All methods are accessed via `craft.freenav`:
 | `cacheDuration` | `int` | `3600` | Cache TTL in seconds |
 | `aria` | `bool` | `true` | Enable automatic ARIA attributes |
 | `visibilityCheck` | `bool` | `true` | Apply conditional visibility rules |
+| `descriptionField` | `string` | `null` | `mega` preset: the handle of a text field to print under column headings and links |
+| `imageField` | `string` | `null` | `mega` preset: the handle of an Assets field to print as an image beside them |
+| `imageTransform` | `string\|array` | `null` | `mega` preset: the transform for that image |
+
+The `mega` preset reads `descriptionField` and `imageField` from the node's own custom fields, falling back to its linked element's field of the same handle, so entry, category and product nodes (generated ones included) can show their element's description or image:
+
+```twig
+{{ craft.freenav.render('mainMenu', { preset: 'mega', descriptionField: 'summary', imageField: 'thumbnail', imageTransform: 'thumb' }) }}
+```
 
 ---
 
@@ -247,24 +263,47 @@ Each `Node` element provides:
 | `urlSuffix` | `?string` | URL suffix (e.g., `#section`) |
 | `newWindow` | `bool` | Opens in new tab |
 | `icon` | `?string` | Icon CSS class |
+| `craftIcon` | `?string` | Name of the icon chosen in Craft's icon picker |
 | `badge` | `?string` | Badge text |
-| `getIconHtml()` | `?Markup` | Rendered `<i>` icon tag |
+| `hasIcon()` | `bool` | Has a Craft icon or an icon class |
+| `getIconHtml()` | `?Markup` | The Craft icon as inline SVG (`<span class="freenav-icon">`), otherwise an `<i>` with the icon class |
 | `getBadgeHtml()` | `?Markup` | Rendered badge `<span>` |
 | `isActive()` | `bool` | Current page or has active descendant |
 | `isCurrent()` | `bool` | Exact URL match with current page |
 | `hasActiveDescendant()` | `bool` | Any child is current |
-| `isVisible()` | `bool` | Passes all visibility rules |
+| `isVisible()` | `bool` | Its linked element (if any) is live, and it passes all visibility rules |
+| `isLinkedElementLive()` | `bool` | Its linked element exists on the node's site and is live (not disabled, pending or expired); always `true` for custom, passive and site nodes |
 | `isElement()` | `bool` | Linked to a Craft element |
 | `isCustom()` | `bool` | Custom URL type |
 | `isPassive()` | `bool` | No-link/label type |
 | `getLinkedElement()` | `?Element` | The linked Craft element |
 | `hasOverriddenTitle()` | `bool` | Title differs from linked element |
 | `getLinkAttributes(extra)` | `array` | HTML attributes for the link |
+| `getCustomAttributesHtml(except)` | `Markup` | The safe custom attributes as HTML, leaving out the names in `except` — for templates that write the other link attributes themselves, like the presets |
 | `getAriaAttributes()` | `array` | Computed ARIA attributes |
 | `level` | `int` | Depth in the menu, starting at 1 |
 | `getParent()` / `getChildren()` | | Craft's structure methods — node hierarchy lives in the menu's structure |
 | `getCustomAttributesArray()` | `array` | Custom `[{key, value}]` attributes |
 | `getMenu()` | `Menu` | Parent menu model |
+| `isGenerated` | `bool` | Generated from its parent's source rather than stored (no ID) — see [Generated Children](#generated-children) |
+| `getGeneratorConfig()` | `?array` | What the node lists as generated children, if anything |
+| `getMenuFieldValue(handle)` | `mixed` | A custom field's value: the node's own, or its linked element's field of the same handle |
+
+---
+
+## Generated Children
+
+A node can list items as its children instead of you adding them one by one, so a menu of product categories, projects or news keeps up with its source. In the node's edit panel, **Generated Children** takes:
+
+- **Source** — a Channel or Structure section, a category group, or (with Craft Commerce) a product type.
+- **Under Entry** — Structure sections only: list the descendants of this entry instead of the whole section.
+- **Levels** — how deep to go (blank for all). Channels and product types are always one level.
+- **Limit** — the most items under each item (blank for no limit).
+- **Position** — after or before the children added to the node by hand.
+
+The children are built each time the menu is read and never stored, so they follow their source as items are added, moved, disabled or deleted: only live items on the current site are listed, and an item that isn't live is left out with its descendants. The builder shows what each node lists.
+
+Generated children are `Node`s of the matching type (entry, category or product), linked to their element, with `isGenerated` set and no ID. They render in every preset and come back from `craft.freenav.tree()`, `craft.freenav.nodes()` (when the query isn't narrowed by level, ID, limit or offset; `.withGenerated(false)` leaves them out), `node.getChildren()`, the REST API (`"generated": true`) and GraphQL (`children`, `isGenerated`). The parent node's visibility rules apply to them, `maxLevel` cuts them off like any other node, and a cached menu is cleared when an item in the source is saved.
 
 ---
 
@@ -272,20 +311,24 @@ Each `Node` element provides:
 
 Add visibility rules to any node to control when it appears. Rules are evaluated at render time. Multiple rules use AND logic (all must pass).
 
+In the node's edit panel, **Visibility Rules** is Craft's condition builder: add a rule, pick **Logged In**, **User Group**, **URL Path** or **Page Entry Type**, and set it. A rule left unfinished (no groups chosen, an empty path) is ignored.
+
 ### Rule Types
 
-| Type | Operators | Value | Example |
-|------|-----------|-------|---------|
-| `loggedIn` | `is`, `isNot` | `true`/`false` | Show only to logged-in users |
-| `userGroup` | `is`, `isNot` | Group handle or `"guests"` | Show only to "members" group |
-| `urlSegment` | `is`, `isNot`, `contains`, `startsWith` | URL string | Show when URL contains "blog" |
-| `entryType` | `is`, `isNot` | Entry type handle | Show on "article" entries |
+| Type | Builder rule | Operators | Value | Example |
+|------|--------------|-----------|-------|---------|
+| `loggedIn` | Logged In | `is`, `isNot` | `true`/`false` | Show only to logged-in users |
+| `userGroup` | User Group | `is`, `isNot` | Group handle or `"guests"`, or a list of them | Show only to "members" or "staff" |
+| `urlSegment` | URL Path | `is`, `isNot`, `contains`, `startsWith` | The page's path, no leading slash | Show when the path starts with "blog" |
+| `entryType` | Page Entry Type | `is`, `isNot` | Entry type handle, or a list of them | Show on "article" entries |
 
-Rules are stored as JSON on the node:
+With a list, `is` passes when any of them matches and `isNot` when none does.
+
+Rules are stored as JSON on the node, which is also what export files, the REST API and the node `save` action use:
 ```json
 [
     {"type": "loggedIn", "operator": "is", "value": true},
-    {"type": "userGroup", "operator": "is", "value": "members"}
+    {"type": "userGroup", "operator": "is", "value": ["members", "staff"]}
 ]
 ```
 
@@ -293,6 +336,8 @@ Disable visibility checks for a render call:
 ```twig
 {{ craft.freenav.render('mainMenu', { visibilityCheck: false }) }}
 ```
+
+A node linked to an entry, category, asset or product that isn't live on the current site (disabled, pending or expired, or missing from the site) is left out of rendered menus and the REST API, with its children, even with `visibilityCheck: false`: it would be a link to a 404. In templates of your own, `node.isVisible()` includes that check.
 
 ---
 
@@ -304,6 +349,8 @@ Cache is **automatically invalidated** when:
 - A menu is saved or deleted
 - A node is saved, deleted, or reordered
 - A linked element's title, URL, or status changes
+
+A cached render also never outlives a linked entry's future post or expiry date, so an entry going live or expiring shows up without anything being saved.
 - Site settings change
 
 ### Configuration
@@ -353,6 +400,8 @@ FreeNav registers per-menu GQL types and scoped read permissions.
         url
         nodeType
         icon
+        craftIcon
+        iconHtml
         badge
         active
         children {
@@ -376,7 +425,7 @@ Go to **FreeNav > Menus > [menu] > Build**, click the menu button next to "Add n
 ### Import
 Go to **FreeNav > Settings**, choose the file under **Import from JSON**, and click **Import**. If a menu with the file's handle already exists, the import becomes a copy beside it (`mainMenu_imported`, "Main Menu (Imported)") — the existing menu is never touched.
 
-Element-linked nodes are exported with their element's UID, so they find the same entry, category, asset or product in another environment. A link whose element doesn't exist there imports as a node with no link, and the import tells you which.
+Element-linked nodes are exported with their element's UID, so they find the same entry, category, asset or product in another environment. A link whose element doesn't exist there imports as a node with no link, and the import tells you which. A node's Generated Children settings travel too, by the source's UID; a source that doesn't exist where you import leaves the node listing nothing, with a warning.
 
 An import is all-or-nothing. Every node is checked first — custom URLs through the same rule the node editor uses, so `javascript:` links and environment variables that don't resolve to an `http(s)` address are refused — along with the menu's node and level limits. If anything fails, nothing is created or changed.
 
@@ -408,7 +457,7 @@ Every failure exits non-zero and changes nothing, so a deploy script can stop on
 ### Format
 ```json
 {
-    "freeNav": "1.2.0",
+    "freeNav": "1.4.0",
     "menu": {
         "name": "Main Menu",
         "handle": "mainMenu",
@@ -427,6 +476,31 @@ Every failure exits non-zero and changes nothing, so a deploy script can stop on
     ]
 }
 ```
+
+---
+
+## Import from a Structure Section
+
+Sites often build their menus as a Structure section, with a link field on each entry. One command turns that into FreeNav menus:
+
+```bash
+# Each top-level entry becomes a menu (handle from its slug); its descendants become the nodes
+php craft free-nav/migrate/from-section --section=menus --link-field=itemLink
+
+# The whole section as one menu
+php craft free-nav/migrate/from-section --section=mainNav --link-field=itemLink --menu=mainNav
+
+# A section of pages: without --link-field each entry links to itself
+php craft free-nav/migrate/from-section --section=pages --menu=pages
+```
+
+- A link to an entry or asset becomes an element node (an anchor or query string on Craft's Link field is kept as the URL suffix). Any other link becomes a custom URL, and an entry with no link a passive node. A link set to open in a new window keeps that.
+- Craft's Link field, relation fields (Entries, Assets) and link plugins that offer `getElement()`/`getUrl()` all work.
+- Nesting and order follow the section's structure. Disabled entries become disabled nodes.
+- Entries are read from the primary site; pass `--site=<handle>` for another.
+- Menu handles come from the top-level entries' slugs, transliterated to ASCII (`natječaji` → `natjecaji`). A section whose top-level entries have no children (a flat list) is refused without `--menu`, rather than becoming one empty menu per entry.
+- Top-level entries don't need the link field: in a section built as menus, the menu entries are often a title-only entry type.
+- Each menu goes through the same import as a JSON file, so links are checked first and a menu that fails changes nothing. A menu whose handle already exists is skipped unless you pass `--replace`, which replaces its nodes. Creating menus needs `allowAdminChanges`.
 
 ---
 
@@ -451,6 +525,9 @@ php craft free-nav/menus/clear-cache mainMenu
 # Export a menu as JSON, and import one (see Import / Export)
 php craft free-nav/menus/export mainMenu --file=mainMenu.json
 php craft free-nav/menus/import --file=mainMenu.json --replace
+
+# Turn a Structure section into menus (see Import from a Structure Section)
+php craft free-nav/migrate/from-section --section=menus --link-field=itemLink
 ```
 
 ---

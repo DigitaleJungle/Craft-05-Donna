@@ -14,6 +14,7 @@ fieldLayouts:
             handle: constructionTitle
             instructions: null
             label: 'Under Construction Title'
+            oldFieldUid: null
             required: false
             tip: null
             type: craft\fieldlayoutelements\CustomField
@@ -30,6 +31,7 @@ fieldLayouts:
             handle: constructionText
             instructions: null
             label: 'Under Construction text'
+            oldFieldUid: null
             required: false
             tip: null
             type: craft\fieldlayoutelements\CustomField
@@ -46,6 +48,7 @@ fieldLayouts:
             handle: null
             instructions: null
             label: null
+            oldFieldUid: null
             required: false
             tip: null
             type: craft\fieldlayoutelements\CustomField
@@ -53,8 +56,105 @@ fieldLayouts:
             userCondition: null
             warning: null
             width: 100
+          -
+            dateAdded: '2026-12-07T08:08:09+00:00'
+            elementCondition: null
+            type: craft\fieldlayoutelements\HorizontalRule
+            uid: 46fc701e-82cb-47f5-9645-20ce1353708e
+            userCondition: null
+          -
+            dateAdded: '2026-12-07T08:08:09+00:00'
+            editCondition: null
+            elementCondition: null
+            elementEditCondition: null
+            fieldUid: b02dc466-76dc-48ac-9fa2-f1a0f2d94371 # Grote Titel
+            handle: null
+            instructions: null
+            label: null
+            oldFieldUid: null
+            required: false
+            tip: null
+            type: craft\fieldlayoutelements\CustomField
+            uid: eac3042e-e314-42cc-9169-94523a849696
+            userCondition: null
+            warning: null
+            width: 75
+          -
+            dateAdded: '2026-12-07T08:09:43+00:00'
+            editCondition: null
+            elementCondition: null
+            elementEditCondition: null
+            fieldUid: 6c3111a7-f1be-4520-ab6a-6f0529b03aca # Lightswitch
+            handle: errorCode
+            instructions: null
+            label: 'Toon fout code'
+            oldFieldUid: null
+            required: false
+            tip: null
+            type: craft\fieldlayoutelements\CustomField
+            uid: e423f4d6-4b1b-444d-87d8-ddad8419b0e2
+            userCondition: null
+            warning: null
+            width: 25
+          -
+            dateAdded: '2026-12-07T08:09:43+00:00'
+            editCondition: null
+            elementCondition: null
+            elementEditCondition: null
+            fieldUid: 0d1afeea-2a98-4702-acb3-f63560fb7eab # Korte Rijke Tekst zonder H1
+            handle: errorText
+            instructions: null
+            label: 'Tekst fout pagina'
+            oldFieldUid: null
+            required: false
+            tip: null
+            type: craft\fieldlayoutelements\CustomField
+            uid: c2990106-58be-4530-ab0a-66b478a9f44d
+            userCondition: null
+            warning: null
+            width: 100
         name: "Algemene Pagina's"
         uid: be5013a6-07f1-4f1e-a534-44841166c870
+        userCondition: null
+      -
+        elementCondition: null
+        elements:
+          -
+            dateAdded: '2026-12-07T08:12:42+00:00'
+            editCondition: null
+            elementCondition: null
+            elementEditCondition: null
+            fieldUid: 033eda8c-ca50-488c-8e4e-46ec03ca16fb # Code Snippets
+            handle: codeHead
+            instructions: null
+            label: 'Code Head'
+            oldFieldUid: 033eda8c-ca50-488c-8e4e-46ec03ca16fb # Code Snippets
+            required: false
+            tip: null
+            type: craft\fieldlayoutelements\CustomField
+            uid: 988bfc1b-69e4-4a60-8e84-5e43657af823
+            userCondition: null
+            warning: null
+            width: 100
+          -
+            dateAdded: '2026-12-07T08:12:42+00:00'
+            editCondition: null
+            elementCondition: null
+            elementEditCondition: null
+            fieldUid: 033eda8c-ca50-488c-8e4e-46ec03ca16fb # Code Snippets
+            handle: codeFoot
+            instructions: null
+            label: 'Extra Code Foot'
+            oldFieldUid: 033eda8c-ca50-488c-8e4e-46ec03ca16fb # Code Snippets
+            required: false
+            tip: null
+            type: craft\fieldlayoutelements\CustomField
+            uid: 58241ca4-4a64-4bad-a698-1545de875a14
+            userCondition: null
+            warning: null
+            width: 100
+        name: 'Extra Code'
+        uid: 856f6449-6e92-42e5-bb11-c258d2e9da1b
         userCondition: null
     thumbFieldKey: null
 handle: siteConfig

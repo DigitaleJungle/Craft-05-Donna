@@ -238,6 +238,10 @@ class SubmissionsController extends Controller
             $siteModel = $sitesService->getCurrentSite();
 
             if (!in_array($siteModel->id, $editableSiteIds, false)) {
+                if (!$editableSiteIds) {
+                    throw new ForbiddenHttpException('User not permitted to edit content in any sites supported by this form');
+                }
+
                 $siteModel = $sitesService->getSiteById($editableSiteIds[0]);
             }
         }
@@ -434,7 +438,14 @@ class SubmissionsController extends Controller
             return $this->asFailure($error);
         }
 
-        Formie::$plugin->getNotifications()->sendNotificationEmail($notification, $submission);
+        $result = Formie::$plugin->getNotifications()->sendNotificationEmail($notification, $submission);
+
+        if ($result !== true && !($result['success'] ?? false)) {
+            $error = Craft::t('formie', 'Unable to send the email notification.');
+            $this->setFailFlash($error);
+
+            return $this->asFailure($error);
+        }
 
         $message = Craft::t('formie', 'Email Notification was sent successfully.');
 
@@ -802,6 +813,8 @@ class SubmissionsController extends Controller
 
         if (($completion['behavior'] ?? null) === 'message') {
             Formie::$plugin->getService()->setNotice($form->getFlashNamespace(), $completion['message']);
+        } elseif (!$completion && isset($response->outcome->data['revisionMessage'])) {
+            Formie::$plugin->getService()->setNotice($form->getFlashNamespace(), $response->outcome->data['revisionMessage']);
         }
 
         if (($completion['behavior'] ?? null) === 'redirect' && $completion['url']) {
@@ -911,6 +924,8 @@ class SubmissionsController extends Controller
             $payload['redirectUrl'] = $completion['url'];
             $payload['redirectTarget'] = $completion['target'];
             $payload['successMessage'] = $completion['message'];
+        } elseif (isset($response->outcome->data['revisionMessage'])) {
+            $payload['successMessage'] = $response->outcome->data['revisionMessage'];
         }
 
         if (array_key_exists('successMessage', $payload)) {
@@ -1010,7 +1025,7 @@ class SubmissionsController extends Controller
 
     private function _currentUrlWithoutParams(array $paramsToRemove): string
     {
-        $queryParams = $this->request->getQueryParams();
+        $queryParams = $this->request->getQueryParamsWithoutPath();
 
         foreach ($paramsToRemove as $paramName) {
             unset($queryParams[$paramName]);

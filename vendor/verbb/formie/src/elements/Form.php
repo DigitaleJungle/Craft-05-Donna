@@ -11,6 +11,7 @@ use verbb\formie\base\ParentFieldInterface;
 use verbb\formie\base\QuestionnaireFieldInterface;
 use verbb\formie\client\bootstrap\models\FormDefinition;
 use verbb\formie\client\models\LoadContext;
+use verbb\formie\compatibility\theme\LegacyThemeClasses;
 use verbb\formie\conditions\ConditionGraph;
 use verbb\formie\deprecations\FormDeprecations;
 use verbb\formie\elements\actions\DuplicateForm;
@@ -38,6 +39,7 @@ use verbb\formie\helpers\SpamProtectionEditor;
 use verbb\formie\helpers\StringHelper;
 use verbb\formie\helpers\SubmissionLimitHelper;
 use verbb\formie\helpers\Table;
+use verbb\formie\helpers\UrlHelper;
 use verbb\formie\helpers\ValidationHelper;
 use verbb\formie\helpers\Variables;
 use verbb\formie\models\BrowserModule;
@@ -82,7 +84,6 @@ use craft\helpers\DateTimeHelper;
 use craft\helpers\Db;
 use craft\helpers\Json;
 use craft\helpers\Session;
-use craft\helpers\UrlHelper;
 use craft\i18n\Locale;
 use craft\models\FieldLayout;
 use craft\validators\HandleValidator;
@@ -285,7 +286,8 @@ class Form extends Element implements FormInterface
 
         $actions[] = DuplicateForm::class;
 
-        if (Formie::$plugin->getFormGroups()->getAllGroups()) {
+        // Only offer moving forms when the user can manage at least one destination.
+        if (Formie::$plugin->getFormGroups()->getAllGroups() && MoveFormToGroup::getTargetOptions()) {
             $actions[] = MoveFormToGroup::class;
         }
 
@@ -445,6 +447,7 @@ class Form extends Element implements FormInterface
 
     private ?FormInstanceConfig $_instanceConfig = null;
     private bool $_instanceEstablished = false;
+    private ?string $_revisionRedirectUrl = null;
     private ?FieldLayout $_fieldLayout = null;
     private ?FormLayout $_formLayout = null;
     private ?FormTemplate $_template = null;
@@ -954,15 +957,38 @@ class Form extends Element implements FormInterface
                 'progress' => [
                     'enabled' => $this->hasMultiplePages(),
                     'calculation' => (string)$this->settings->progressCalculation,
+                    // Whether the form shows its progress bar, and where, as server-rendered forms do.
+                    'display' => $this->hasMultiplePages() && (bool)$this->settings->displayPageProgress,
+                    'position' => (string)$this->settings->progressPosition,
+                    'valuePosition' => (string)$this->settings->progressValuePosition,
+                ],
+                'displayCurrentPageTitle' => (bool)$this->settings->displayCurrentPageTitle,
+                // Client-rendered forms have no templates, so they use these for their own buttons.
+                'strings' => [
+                    'addRow' => Craft::t('formie', 'Add another row'),
+                    'remove' => Craft::t('formie', 'Remove'),
+                    'removeRow' => Craft::t('formie', 'Remove row'),
+                    'clear' => Craft::t('formie', 'Clear'),
+                    'clearSignature' => Craft::t('formie', 'Clear signature'),
+                    'progress' => Craft::t('formie', 'Progress'),
+                    'moveUp' => Craft::t('formie', 'Move up'),
+                    'moveDown' => Craft::t('formie', 'Move down'),
+                    // Text limit counters, as ICU plural messages the client formats with the count.
+                    'textLimitCharactersAllowed' => Craft::t('formie', '{count, plural, one{character allowed} other{characters allowed}}'),
+                    'textLimitCharactersLeft' => Craft::t('formie', '{count, plural, one{character left} other{characters left}}'),
+                    'textLimitCharactersOver' => Craft::t('formie', '{count, plural, one{character over limit} other{characters over limit}}'),
+                    'textLimitWordsAllowed' => Craft::t('formie', '{count, plural, one{word allowed} other{words allowed}}'),
+                    'textLimitWordsLeft' => Craft::t('formie', '{count, plural, one{word left} other{words left}}'),
+                    'textLimitWordsOver' => Craft::t('formie', '{count, plural, one{word over limit} other{words over limit}}'),
                 ],
             ],
             'pages' => $pages,
             'modules' => $moduleManifest->toArray(),
             'submission' => [
-                'endpoint' => UrlHelper::actionUrl('formie/client/submissions/submit'),
+                'endpoint' => UrlHelper::frontEndActionUrl('formie/client/submissions/submit'),
                 'method' => 'POST',
                 'encoding' => 'application/json',
-                'uploadEndpoint' => UrlHelper::actionUrl('formie/file-upload/upload'),
+                'uploadEndpoint' => UrlHelper::frontEndActionUrl('formie/file-upload/upload'),
                 'actions' => ['back', 'save', 'submit'],
                 'response' => [
                     'successMessageMode' => 'inline',
@@ -1582,6 +1608,25 @@ class Form extends Element implements FormInterface
         return $this->getInstanceConfig()->completionRedirectOverride;
     }
 
+    /**
+     * The redirect the template set on this render, which a front-end edit of a completed submission uses.
+     * Edits restore the instance config saved with the submission, so this is kept apart from it.
+     *
+     * @internal
+     */
+    public function getRevisionRedirectUrl(): ?string
+    {
+        return $this->_revisionRedirectUrl;
+    }
+
+    /**
+     * @internal
+     */
+    public function setRevisionRedirectUrl(?string $value): void
+    {
+        $this->_revisionRedirectUrl = $value !== '' ? $value : null;
+    }
+
     /** @deprecated Use redirectEntryId. */
     public function getSubmitActionEntryId(): ?int
     {
@@ -1734,6 +1779,7 @@ class Form extends Element implements FormInterface
     public function renderSlotTag(string $key, RenderContext $context): ?SlotTag
     {
         $tag = $this->defineSlotTag($key, $context);
+        LegacyThemeClasses::apply($tag, $key, $context);
         $tag = Formie::$plugin->getThemeConfigService()->applyFormTagConfig($this, $key, $tag, $context);
         $beforeAttributes = $tag?->attributes ?? [];
 
@@ -1866,7 +1912,16 @@ class Form extends Element implements FormInterface
             $settings['integrations'] = $filtered;
         }
 
-        $this->replaceInstanceConfig($this->getInstanceConfig()->with('form', $settings));
+        $config = $this->getInstanceConfig()->with('form', $settings);
+
+        // A template setting `redirectUrl` alone means "redirect here", as it did in Formie 3, whatever the form's After Completion setting.
+        if (array_key_exists('redirectUrl', $settings) && !array_key_exists('completionBehavior', $settings)) {
+            $redirectUrl = (string)$settings['redirectUrl'];
+            $config = $config->withCompletionRedirectOverride($redirectUrl !== '' ? $redirectUrl : null);
+            $this->setRevisionRedirectUrl($redirectUrl);
+        }
+
+        $this->replaceInstanceConfig($config);
     }
 
     public function setPageSettings(int|string $handleOrIndex, array $settings): void
@@ -2040,24 +2095,37 @@ class Form extends Element implements FormInterface
             ->from(Table::FORMIE_FORMS)
             ->column();
 
+        $siteOverrides = Formie::$plugin->getFormSiteOverrides();
+        $title = $this->title;
+
+        // A form loaded for another site carries that site's title, which stays a translation.
+        if ($this->id && $siteOverrides->isEnabled() && (int)$this->siteId !== $siteOverrides->getSourceSiteId($this)) {
+            $title = $siteOverrides->resolveCanonicalFormTitle($this);
+        }
+
         $serializer = new FormSerializer();
         $data = $serializer->prepareCopy([
             'pages' => $serializer->serializeLayout($this->getFormLayout()),
             'settings' => $this->settings->toArray(),
             'notifications' => StencilData::getSerializedNotifications($this->getNotifications()),
+            // Site overrides are keyed by layout identities, so they're remapped with the copied layout.
+            'translations' => Formie::$plugin->getStencils()->getCopyTranslationBundles($this),
         ], 'duplicate');
         $formLayout = new FormLayout(['pages' => $data['pages']]);
         $formSettings = new FormSettings($data['settings']);
         $notifications = array_map(fn($config) => new Notification($config), $data['notifications']);
+        $layoutSaveContext = new LayoutSaveContext('duplicate');
+        $layoutSaveContext->remaps = $serializer->remaps;
 
         // Prepare new data for the duplicated form
         return [
             'handle' => HandleHelper::getUniqueHandle($formHandles, $this->handle, maxLength: HandleHelper::getMaxFormHandle()),
-            'title' => Craft::t('formie', '{title} Copy', ['title' => $this->title]),
+            'title' => Craft::t('formie', '{title} Copy', ['title' => $title]),
             'formLayout' => $formLayout,
             'notifications' => $notifications,
             'settings' => $formSettings,
-            'layoutSaveContext' => new LayoutSaveContext('duplicate'),
+            'layoutSaveContext' => $layoutSaveContext,
+            'pendingStencilTranslations' => $data['translations'],
         ];
     }
 
@@ -2224,7 +2292,7 @@ class Form extends Element implements FormInterface
         }
 
         if ($isNew && $this->_pendingStencilTranslations !== []) {
-            // Stencil references can only be resolved to field definition IDs after the layout has persisted.
+            // Stencil and copied form references can only be resolved to field definition IDs after the layout has persisted.
             Formie::$plugin->getStencils()->materializeTranslationsForForm($this);
         }
 

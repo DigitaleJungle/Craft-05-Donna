@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.62 - 2026-11-24
+
+### Fixed
+- Fixed a moderate-severity information disclosure vulnerability.
+
+## 2.0.61 - 2026-11-21
+
+### Fixed
+- Fix OAuth callback errors from providers like LinkedIn being reported as “Invalid callback authorization code” instead of the provider’s error message.
+
 ## 2.0.60 - 2026-11-02
 
 ### Fixed

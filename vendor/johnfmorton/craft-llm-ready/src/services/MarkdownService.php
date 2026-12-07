@@ -8,6 +8,7 @@ use Craft;
 use craft\base\ElementInterface;
 use craft\elements\Entry;
 use craft\fields\PlainText;
+use craft\helpers\App;
 use craft\helpers\ElementHelper;
 use craft\models\Section;
 use craft\models\Site;
@@ -20,8 +21,10 @@ use johnfmorton\llmready\LlmReady;
 use johnfmorton\llmready\models\Settings;
 use League\HTMLToMarkdown\HtmlConverter;
 use yii\base\Component;
+use yii\base\ExitException;
 use yii\caching\TagDependency;
 use yii\helpers\Html;
+use yii\web\HttpException;
 
 /**
  * Handles Markdown conversion and rendering
@@ -57,10 +60,15 @@ class MarkdownService extends Component
     private array $_hiddenTextTags = [];
 
     /**
-     * Whether an entry may be surfaced on a site: no
-     * {@see EVENT_INCLUDE_ENTRY} handler excludes it and no SEO plugin marks
-     * it `noindex`. Every place that serves, lists or advertises an entry's
-     * Markdown asks this, so the two can't disagree.
+     * Whether an entry may be surfaced on a site: Craft renders its URL with
+     * a template (not a controller), no {@see EVENT_INCLUDE_ENTRY} handler
+     * excludes it, and no SEO plugin marks it `noindex`. Every place that
+     * serves, lists or advertises an entry's Markdown asks this, so they
+     * can't disagree.
+     *
+     * An entry whose URL an `EVENT_SET_ROUTE` handler sends to a controller
+     * is left out: that controller decides who may see the page, and the
+     * Markdown copy would skip it.
      *
      * Handlers run first: an entry they exclude skips the SEO lookup, which
      * is the expensive part of building `/llms.txt` on a SEOmatic site. Their
@@ -69,6 +77,10 @@ class MarkdownService extends Component
      */
     public function isEntryIncluded(Entry $entry, Site $site): bool
     {
+        if ($this->isControllerRouted($entry)) {
+            return false;
+        }
+
         if ($this->hasEventHandlers(self::EVENT_INCLUDE_ENTRY)) {
             $event = new IncludeEntryEvent([
                 'entry' => $entry,
@@ -85,15 +97,157 @@ class MarkdownService extends Component
     }
 
     /**
+     * Whether Craft sends the entry's URL to a controller action rather than
+     * rendering a template. A null route (no URL, or a handler that leaves
+     * the entry unrouted) isn't a controller route.
+     */
+    private function isControllerRouted(Entry $entry): bool
+    {
+        $route = $entry->getRoute();
+        if ($route === null) {
+            return false;
+        }
+
+        return !is_array($route) || ($route[0] ?? null) !== 'templates/render';
+    }
+
+    /**
+     * Whether the current request is a control panel preview of this entry:
+     * a preview request that carries a valid preview token (Craft's
+     * `preview/preview` route) for this entry.
+     */
+    public function isPreviewOf(Entry $entry): bool
+    {
+        $request = Craft::$app->getRequest();
+        if (!$request instanceof \craft\web\Request) {
+            return false;
+        }
+
+        if (!$request->getIsPreview() || $request->getToken() === null) {
+            return false;
+        }
+
+        // getTokenRoute() exists from Craft 5.9.12. Without it, a valid token
+        // alongside the signed preview value is the best evidence available.
+        if (!method_exists($request, 'getTokenRoute')) {
+            return true;
+        }
+
+        $route = $request->getTokenRoute();
+        if (!is_array($route) || !is_string($route[0] ?? null)) {
+            return false;
+        }
+
+        // Craft 5 names the preview route `preview/preview`; Craft 6 uses its
+        // action URI, `/actions/preview/preview` (with the action trigger).
+        $name = ltrim($route[0], '/');
+        $actionTrigger = trim((string) Craft::$app->getConfig()->getGeneral()->actionTrigger, '/');
+        if ($actionTrigger !== '' && str_starts_with($name, "{$actionTrigger}/")) {
+            $name = substr($name, strlen($actionTrigger) + 1);
+        }
+        if ($name !== 'preview/preview') {
+            return false;
+        }
+
+        $params = $route[1] ?? [];
+
+        return isset($params['canonicalId'])
+            && (int) $params['canonicalId'] === $entry->getCanonicalId();
+    }
+
+    /**
+     * Whether an entry's Markdown may be served for the current request: its
+     * section is enabled for the site, and, unless the request is a preview,
+     * the entry is live, has a URL and is included
+     * ({@see isEntryIncluded()}). The `.md` route and content negotiation
+     * both ask this, so they apply the same rules.
+     *
+     * A preview skips the live, URL and inclusion checks so authors can check
+     * a draft's Markdown from the control panel.
+     */
+    public function canServeEntry(Entry $entry, Site $site, bool $isPreview = false): bool
+    {
+        if (!$this->isSectionEnabled($entry->sectionId, $site->id)) {
+            return false;
+        }
+
+        if ($isPreview) {
+            return true;
+        }
+
+        if ($entry->status !== Entry::STATUS_LIVE || !$entry->getUrl()) {
+            return false;
+        }
+
+        return $this->isEntryIncluded($entry, $site);
+    }
+
+    /**
+     * Whether this render is the same for every visitor, so it can be cached
+     * and served to anyone: a guest viewing the live entry. A logged-in
+     * user's render can include what their template shows only to them, and
+     * a preview shows unpublished content, so neither is cached or read.
+     */
+    public function isSharedRender(Entry $entry): bool
+    {
+        if ($entry->previewing || $this->isPreviewOf($entry)) {
+            return false;
+        }
+
+        return Craft::$app->getUser()->getIsGuest();
+    }
+
+    /**
+     * Whether a site's base URL is fixed by configuration, rather than built
+     * from an `@web` alias Craft derived from the request's Host header. With
+     * a Host-derived base URL, every absolute URL in a render depends on that
+     * header, so a copy built for one request can't be served to the next.
+     *
+     * A literal URL, or an environment variable holding one, is fixed. While
+     * `@web` is request-derived, anything else (an alias, an alias of an
+     * alias) on the same host as `@web` is treated as derived from it. A host
+     * that can't be read on either side fails closed.
+     */
+    public function hasFixedBaseUrl(Site $site): bool
+    {
+        $request = Craft::$app->getRequest();
+
+        // A console or queue process has no Host header to forge.
+        if (!$request instanceof \craft\web\Request || !$request->isWebAliasSetDynamically) {
+            return true;
+        }
+
+        $raw = trim((string) $site->getBaseUrl(false));
+        if (preg_match('#^\$\{?(\w+)\}?$#', $raw, $m)) {
+            $raw = trim((string) App::env($m[1]));
+        }
+        if (preg_match('#^https?://[^$@]+$#i', $raw)) {
+            return true;
+        }
+
+        $webHost = parse_url((string) Craft::getAlias('@web', false), PHP_URL_HOST);
+        $baseHost = parse_url((string) $site->getBaseUrl(), PHP_URL_HOST);
+
+        if (!is_string($webHost) || $webHost === '' || !is_string($baseHost) || $baseHost === '') {
+            return false;
+        }
+
+        return strcasecmp($webHost, $baseHost) !== 0;
+    }
+
+    /**
      * Render Markdown for an entry
      */
     public function renderMarkdown(Entry $entry, Site $site): string
     {
         $settings = LlmReady::getInstance()->getSettings();
         $cacheKey = $this->getCacheKey($entry, $site);
+        $useCache = $settings->cacheTtl > 0
+            && $this->isSharedRender($entry)
+            && $this->hasFixedBaseUrl($site);
 
         // Check cache
-        if ($settings->cacheTtl > 0) {
+        if ($useCache) {
             $cached = Craft::$app->getCache()->get($cacheKey);
             if ($cached !== false) {
                 return $cached;
@@ -101,13 +255,14 @@ class MarkdownService extends Component
         }
 
         // Check for dedicated LLM template
+        $fellBack = false;
         $sectionConfig = $this->getSectionConfig($entry->sectionId, $site->id);
         $llmTemplate = $sectionConfig['llmTemplate'] ?? null;
 
         if ($llmTemplate) {
             $markdown = $this->renderLlmTemplate($entry, $llmTemplate);
         } else {
-            $markdown = $this->convertEntryHtmlToMarkdown($entry, $site);
+            $markdown = $this->convertEntryHtmlToMarkdown($entry, $site, $fellBack);
         }
 
         // Prepend front matter
@@ -117,7 +272,9 @@ class MarkdownService extends Component
         // Cache the result. Tagged by section, so a section setting that
         // changes how its entries render (its label, its template) can drop
         // them without waiting for each entry to be saved.
-        if ($settings->cacheTtl > 0) {
+        // A fallback isn't cached: it stands in for a template that failed
+        // this once, and the next request should try the template again.
+        if ($useCache && !$fellBack) {
             Craft::$app->getCache()->set($cacheKey, $result, $settings->cacheTtl, new TagDependency([
                 'tags' => [self::CACHE_TAG, $this->getSectionCacheTag($entry->sectionId)],
             ]));
@@ -210,9 +367,10 @@ class MarkdownService extends Component
     }
 
     /**
-     * Convert an entry's rendered HTML to Markdown
+     * Convert an entry's rendered HTML to Markdown. `$fellBack` is set when
+     * the template failed and the basic field fallback was used instead.
      */
-    private function convertEntryHtmlToMarkdown(Entry $entry, Site $site): string
+    private function convertEntryHtmlToMarkdown(Entry $entry, Site $site, bool &$fellBack = false): string
     {
         // Render the entry's normal template
         $route = $entry->getRoute();
@@ -220,11 +378,13 @@ class MarkdownService extends Component
             return $this->buildBasicMarkdown($entry);
         }
 
-        // Get the template path from the route
-        $template = is_array($route) ? $route[0] : $route;
-        if (is_array($route) && str_starts_with($template, 'templates/render')) {
-            $template = $route[1]['template'] ?? $template;
+        // Only a template route has a template to render. A controller route
+        // never gets here outside a preview (isEntryIncluded() refuses it),
+        // and its action name isn't a template.
+        if (!is_array($route) || ($route[0] ?? null) !== 'templates/render') {
+            return $this->buildBasicMarkdown($entry);
         }
+        $template = (string) ($route[1]['template'] ?? '');
 
         $view = Craft::$app->getView();
 
@@ -240,7 +400,18 @@ class MarkdownService extends Component
                 'entry' => $entry,
             ], View::TEMPLATE_MODE_SITE);
         } catch (\Throwable $e) {
+            // The template answered the request itself: a 403 or 404 from
+            // `{% exit %}`, `{% requirePermission %}` or `{% requireLogin %}`,
+            // or a redirect. Give the visitor that answer, as the HTML page
+            // does. Twig wraps it in a RuntimeError, so look down the chain.
+            for ($previous = $e; $previous !== null; $previous = $previous->getPrevious()) {
+                if (self::isTemplateResponse($previous)) {
+                    throw $previous;
+                }
+            }
+
             Craft::warning("LLM Ready: Failed to render template '{$template}' for entry {$entry->id}: {$e->getMessage()}", __METHOD__);
+            $fellBack = true;
 
             return $this->buildBasicMarkdown($entry);
         }
@@ -253,11 +424,38 @@ class MarkdownService extends Component
     }
 
     /**
+     * Exceptions a template throws to answer the request itself, rather than
+     * because it failed. Craft 5 uses Yii's; Craft 6 uses Laravel's (`abort()`,
+     * `Gate::authorize()`, `throwResponse()`) and its own bare `{% exit %}`.
+     * Craft 5 doesn't have the Laravel classes, so they're named as strings.
+     */
+    private const TEMPLATE_RESPONSE_EXCEPTIONS = [
+        HttpException::class,
+        ExitException::class,
+        'Symfony\\Component\\HttpKernel\\Exception\\HttpExceptionInterface',
+        'Illuminate\\Auth\\AuthenticationException',
+        'Illuminate\\Auth\\Access\\AuthorizationException',
+        'Illuminate\\Http\\Exceptions\\HttpResponseException',
+        'CraftCms\\Cms\\Twig\\Exceptions\\TemplateExitException',
+    ];
+
+    private static function isTemplateResponse(\Throwable $e): bool
+    {
+        foreach (self::TEMPLATE_RESPONSE_EXCEPTIONS as $class) {
+            if (is_a($e, $class)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Build basic Markdown from entry fields when template rendering fails or is unavailable
      */
     private function buildBasicMarkdown(Entry $entry): string
     {
-        $lines = ["# {$entry->title}", ''];
+        $lines = ['# ' . $this->escapeMarkdownLine((string) $entry->title), ''];
 
         // Try to get content from common field handles
         foreach (['body', 'content', 'text', 'description', 'summary'] as $handle) {
@@ -993,12 +1191,31 @@ class MarkdownService extends Component
             return null;
         }
 
+        $title = $this->escapeMarkdownLine((string) $entry->title);
+
         $description = $this->getEntryDescription($entry);
         if ($description) {
-            return "- [{$entry->title}]({$url}.md): {$description}";
+            return "- [{$title}]({$url}.md): {$description}";
         }
 
-        return "- [{$entry->title}]({$url}.md)";
+        return "- [{$title}]({$url}.md)";
+    }
+
+    /**
+     * Make an entry title safe to place in a Markdown link or heading: one
+     * line, with backslash, `[` and `]` escaped, so a title can't end its own line
+     * or link and start another.
+     *
+     * A `(` is escaped only after a `]` (spaces allowed between), where it
+     * could start a link's URL in a parser that ignores the escaped bracket,
+     * such as the one Craft ships. An ordinary "Title (2024)" stays as it is.
+     */
+    private function escapeMarkdownLine(string $text): string
+    {
+        $text = trim((string) preg_replace('/\s+/u', ' ', $text));
+        $text = addcslashes($text, '\\[]');
+
+        return (string) preg_replace('/(\\\\\]\s*)\(/', '$1\\\\(', $text);
     }
 
     /**

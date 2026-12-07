@@ -1,6 +1,151 @@
 # Changelog
 
-## 5.2.1 - Unreleased
+## 6.0.0-beta.5 - 2026-12-06
+
+### Added
+
+- **Generated children.** A node can list a section's entries as its children: every live entry of a Channel or Structure section, or the descendants of one entry, to a depth, with a limit per parent, after or before the node's own children. They're built when the menu is read and never stored, so they follow the section as entries are added, moved, disabled or deleted, and a cached menu clears when an entry in the section is saved. They render in every preset and come back from `craft.freenav.tree()`, `craft.freenav.nodes()`, `node.getChildren()`, the REST API (`"generated": true`) and GraphQL (`isGenerated`). New menus get the **Generated Children** field in their Node Fields layout; add it to existing menus' layouts in their settings. ([#3](https://github.com/justinholtweb/craft-freenav/issues/3))
+- **Export files carry custom field values** and the menu's Node Fields layout (format 1.4.0). Relation fields travel as the related elements' UIDs. An import that creates a menu uses the file's layout, keeping only fields that exist and a safe set of layout elements. ([#4](https://github.com/justinholtweb/craft-freenav/issues/4))
+- The Node Fields layout's conditions offer Craft's **Level** and **Has Descendants** rules, so a field can show on top-level nodes only. ([#4](https://github.com/justinholtweb/craft-freenav/issues/4))
+- The `mega` preset takes `descriptionField`, `imageField` and `imageTransform`: the handles of a text field and an Assets field to print with column headings and links, falling back to the linked element's field of the same handle. `node.getMenuFieldValue(handle)` does the same lookup in templates. ([#4](https://github.com/justinholtweb/craft-freenav/issues/4))
+- A Pest feature suite installs FreeNav on in-memory SQLite (Craft's `PluginTestCase`) and covers its install migration, node queries, rendering, export and the features above.
+
+### Fixed
+
+- `craft.freenav.tree()` put the children of a disabled node (or one hidden by a visibility rule) under the sibling before it, when that sibling was at the hidden node's level. They're now left out with it.
+- Duplicating a menu didn't copy its nodes' custom field values.
+
+## 6.0.0-beta.4 - 2026-12-06
+
+### Fixed
+
+- **A node linked to a disabled entry kept linking to it.** Nodes whose linked entry, category, asset or product isn't live on the current site (disabled, pending, expired, or not on the site) are now left out of rendered menus and the REST API, with their children, even with `visibilityCheck: false`. `node.isVisible()` includes the check, and `node.isLinkedElementLive()` is the check on its own. A cached menu now also depends on the elements it links to, so disabling one clears it, and it never outlives a linked entry's future post or expiry date. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- **`free-nav:migrate:from-section` threw on a section built as menus.** When the top-level entries are an entry type without the link field, it now treats them as having no link instead of failing with a stack trace. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- Menu handles made from slugs are transliterated to ASCII (`natječaji` → `natjecaji`), so they're valid. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- **Custom Attributes rows after an empty one were lost** when the element editor refreshed its fields before saving. Rows without a key are now kept until the node is saved, then dropped. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- The Custom Attributes instructions showed `data-*` and `aria-*` without their asterisks.
+
+### Changed
+
+- `free-nav:migrate:from-section` refuses a section whose top-level entries have no children (a flat list) unless `--menu` is passed, instead of making one empty menu per entry.
+- Checked against Craft 6.0.0-beta.3.
+
+## 6.0.0-beta.3 - 2026-11-23
+
+### Added
+
+- **Visibility rules use Craft's condition builder.** Logged In, User Group, URL Path and Page Entry Type rules replace the JSON text box. Rules are still stored as `[{type, operator, value}]`, so templates, the REST API, GraphQL and export files are unchanged; a node refuses to save if the builder is set to "Any" or uses groups. User Group and Page Entry Type rules take several values. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- **Custom attributes are a Key / Value table** instead of a JSON text box. The attribute allowlist is unchanged. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- **An Icon field with Craft's icon picker.** Nodes can show a Font Awesome Free icon as inline SVG (`1em`, `currentColor`), alongside the existing Icon Class field. New menus get it in their node layout; add it to existing menus' layouts in their settings. Pro icons can't be chosen: Craft's licence for them covers the control panel only. Exposed as `craftIcon` in the REST API and GraphQL, with `iconHtml` in GraphQL. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- `php artisan free-nav:migrate:from-section` builds menus from a Structure section: top-level entries become menus and their descendants nodes, linked through a Link field, a relation field or a third-party link field. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- `Node::hasIcon()`. The presets use it, so a node with only a Craft icon shows its icon.
+
+### Changed
+
+- Visibility rules for `userGroup` and `entryType` accept a list of handles: `is` passes when any matches, `isNot` when none does.
+- Export files are format 1.3.0 and carry `craftIcon`. Older files import as before.
+
+### Fixed
+
+- **The presets didn't print custom attributes.** Only `node.getLink()` added them, so a node's custom attributes never reached the page in a menu rendered with a preset. Every preset now adds them to the node's link or label, leaving out any the preset already writes. Templates of your own can do the same with `node.getCustomAttributesHtml(['class', …])`.
+
+## 6.0.0-beta.2 - 2026-11-20
+
+### Changed
+
+- The changelog is now shared between the Craft 5 and Craft 6 branches, so each lists both release lines.
+
+## 6.0.0-beta.1 - 2026-11-19
+
+FreeNav 6 is a native Craft 6 plugin: it runs on Laravel, with no dependency on the Yii 2 adapter. Menus, nodes, templates, the REST API and GraphQL carry over; see [UPGRADING.md](UPGRADING.md).
+
+### Added
+
+- **Per-menu field layouts.** Each menu's settings have a **Node Fields** designer. It decides which node settings editors see — URL, new window, CSS classes, URL suffix, icon, badge, custom attributes, visibility rules — and takes custom fields, which also appear on the menu's GraphQL type.
+- **Add node** form: node type, the entry or asset to link (Craft's element picker), URL, parent, site, new window and status. It answers JSON when asked, for scripts.
+- Menus can be duplicated, deleted and reordered from **FreeNav > Menus**, and duplicating copies the field layout.
+- The tree opens on a menu's own URL, `free-nav/menus/{id}/build`, with the other menus beside it.
+- Presets are site templates under `_freenav/_presets/`, so a site can override one by creating `templates/_freenav/_presets/_<name>.twig`.
+- A `freenav` global in Twig templates, alongside `craft.freenav`.
+- GraphQL queries take `menuId`, `linkedElementId` and Craft's element and structure arguments, in addition to `menuHandle`, `nodeType` and `hasUrl`.
+
+### Changed
+
+- Requires Craft CMS 6 and PHP 8.5. Upgrading needs FreeNav 5.2.1 first.
+- **The node builder is Craft's own element index.** Each menu's tree is Craft's structure view — drag to reorder and nest, status and delete actions, search — and nodes are edited in Craft's element editor (or its slideout), using the menu's field layout.
+- Console commands are Artisan commands: `php artisan free-nav:menus:index`, `free-nav:menus:resave-nodes`, `free-nav:menus:clear-cache`, `free-nav:menus:export`, `free-nav:menus:import` and `free-nav:migrate:from-navigation`. The FreeNav 5 names (`php craft free-nav/menus/clear-cache`…) still work.
+- The namespace is `JustinHoltWeb\FreeNav` (was `justinholt\freenav`), with capitalised sub-namespaces. The upgrade migration rewrites the class names Craft has stored.
+- FreeNav's events are Laravel events: `MenuSaving`, `MenuSaved`, `MenuDeleting`, `MenuDeleted`, `ResolvingNodeActive`, `RegisterNodeTypes` and `RegisterLinkableElements`.
+- Services are container singletons (`app(Menus::class)`). `FreeNav::getInstance()->getMenus()` and the other getters still work.
+- `render()`, `getLink()`, `getIconHtml()` and `getBadgeHtml()` return `Illuminate\Support\HtmlString` instead of `Twig\Markup`.
+- Plugin settings are on **Settings > Plugins > FreeNav**; JSON import and the Verbb Navigation migration moved to **FreeNav > Import**. Export is in the menus list and in each menu's settings.
+- The REST API's breadcrumbs give each element as `{id, title, url}` rather than the whole element.
+
+### Removed
+
+- Category nodes. Craft 6 has no categories. The upgrade migration turns category nodes into entry nodes when Craft's conversion made their category an entry (it keeps element IDs), and otherwise into custom URL nodes pointing where the category was. FreeNav 5 export files and Verbb Navigation data with category links import as entry nodes.
+- Commerce product nodes, until Commerce 6 is released.
+- The FreeNav 5 node builder (`FreeNavBuilder.js`), its slide-out panel, and the `free-nav/nodes/*` and `free-nav/menus/*` action URLs it used.
+
+### Fixed
+
+- Linked nodes' titles follow their element's title, unless an editor gave the node its own. FreeNav 5 compared each node against the element's already-saved new title, so it could take every node for a renamed one and skip the sync.
+- `visibleOnly(true)` on a node query now leaves out hidden nodes. It filters the results after the query runs.
+- The REST API's `get-breadcrumbs` now uses its `uri` parameter.
+- Creating a menu with a handle another menu uses is refused with a message, instead of failing in the database.
+
+### Security
+
+- Ships every 5.2.1 fix: the custom attribute allowlist (refused on save, dropped on import, skipped on render, in the REST API and in GraphQL), linked elements the editor must be able to view, and the URL suffix check. On a site whose front end runs a framework that executes other `data-*` attributes, treat menu editors as trusted.
+- The node editor only sets node settings. A crafted save request can't move a node into another menu or change its type or linked element.
+- A custom URL may name one environment variable or alias (`$PRIMARY_SITE_URL/about`, `@web/about`). Craft 6 expands `${VAR}` anywhere in a string, which would have let a URL carry a secret in its query string, so nested variables are refused.
+
+## 5.4.0 - 2026-12-06
+
+### Added
+
+- **Generated children.** A node can list a section's entries, a category group or a Commerce product type as its children: every live item, or the descendants of one entry in a Structure section, to a depth, with a limit per parent, after or before the node's own children. Set it under **Generated Children** in the node's edit panel. They're built when the menu is read and never stored, so they follow their source as items are added, moved, disabled or deleted, and a cached menu clears when an item in the source is saved. They render in every preset and come back from `craft.freenav.tree()`, `craft.freenav.nodes()`, `node.getChildren()`, the REST API (`"generated": true`) and GraphQL (`isGenerated`). Export files (format 1.4.0) carry the setting. ([#3](https://github.com/justinholtweb/craft-freenav/issues/3))
+- The `mega` preset takes `descriptionField`, `imageField` and `imageTransform`: the handles of a text field and an Assets field to print with column headings and links, read from the node's linked element. `node.getMenuFieldValue(handle)` does the same lookup in templates.
+
+### Fixed
+
+- `craft.freenav.tree()` put the children of a disabled node (or one hidden by a visibility rule) under the sibling before it, when that sibling was at the hidden node's level. They're now left out with it.
+
+## 5.3.1 - 2026-12-06
+
+### Fixed
+
+- **A node linked to a disabled entry kept linking to it.** Nodes whose linked entry, category, asset or product isn't live on the current site (disabled, pending, expired, or not on the site) are now left out of rendered menus and the REST API, with their children, even with `visibilityCheck: false`. `node.isVisible()` includes the check, and `node.isLinkedElementLive()` is the check on its own. Saving a linked element now clears the cache of the menus that link to it (before, only a title change did), and a cached menu never outlives a linked entry's future post or expiry date. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- Menu handles that `free-nav/migrate/from-section` makes from slugs are transliterated to ASCII (`natječaji` → `natjecaji`), so they're valid. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+
+### Changed
+
+- `free-nav/migrate/from-section` refuses a section whose top-level entries have no children (a flat list) unless `--menu` is passed, instead of making one empty menu per entry.
+
+## 5.3.0 - 2026-11-23
+
+### Added
+
+- **Visibility rules use Craft's condition builder.** The node edit panel has a rule builder with Logged In, User Group, URL Path and Page Entry Type rules, in place of typing JSON. Rules are still stored, exported and served by the REST API as the same `[{type, operator, value}]` list, and rules of other types are kept when the builder saves. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- `userGroup` and `entryType` rules take a list of handles: `is` passes when any of them matches, `isNot` when none does. A single handle still works.
+- **Custom attributes are a Key / Value table** in the node edit panel, which didn't offer them before. Rows without a key are dropped, and the attribute allowlist still applies. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- **Craft icon picker for nodes.** A node can have an icon from Craft's icon picker, printed as an inline SVG sized to the text (`<span class="freenav-icon">`). Only the free Font Awesome icons can be chosen, since Craft's Pro icons are licensed for the control panel only. The icon class field still works and is used when no icon is picked. The icon is in `craftIcon` on the node, the REST API, GraphQL (with `iconHtml` for the rendered SVG) and export files (format 1.3.0). ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+- `Node::hasIcon()`. The presets use it, so they show a picked icon too.
+- **`php craft free-nav/migrate/from-section`** turns a Structure section that was used as a menu into FreeNav menus: each top-level entry becomes a menu and its descendants its nodes, or `--menu=<handle>` makes the whole section one menu. Links come from `--link-field` (Craft's Link field, relation fields and link plugins): entries and assets become element nodes, other links custom URLs, and entries without a link passive nodes. Without `--link-field` each entry links to itself. It imports through the same checks as a JSON import. ([#2](https://github.com/justinholtweb/craft-freenav/issues/2))
+
+### Fixed
+
+- **The presets didn't print custom attributes.** Only `node.getLink()` added them, so a node's custom attributes never reached the page in a menu rendered with a preset. Every preset now adds them to the node's link or label, leaving out any the preset already writes. Templates of your own can do the same with `node.getCustomAttributesHtml(['class', …])`.
+- The node edit panel's **Open in new window** switch was not saved.
+- A node that fails to save now says why in the edit panel, instead of “Couldn't save node.”
+
+## 5.2.2 - 2026-11-20
+
+### Changed
+
+- The changelog is now shared between the Craft 5 and Craft 6 branches, so each lists both release lines.
+
+## 5.2.1 - 2026-11-19
 ### Security
 
 - **Custom attributes could carry script onto the front end.** A node's custom attributes were written onto its link unchecked, so anyone who could edit a menu, or a menu file imported from elsewhere, could add an event handler such as `onmouseover`, a `href` or `style` override, a front-end framework directive that runs code (`x-init`, `hx-get`, `v-html`, `ng-click`…), or an array value that expanded into further attributes. Custom attribute names are now an allowlist — `data-*` (except attributes that front-end frameworks run as code, such as htmx's `data-hx-*` and Datastar's `data-on-*`, `data-text` and `data-show`), `aria-*`, and plain attributes like `title`, `rel`, `id`, `lang`, `role` and `itemprop` — and values must be text. Anything else is refused when a node is saved, dropped from imports (control panel, console and Verbb Navigation), and skipped when a menu renders, which also covers menus saved before this release. Values are escaped as always; on a site whose front end runs a framework that executes other `data-*` attributes, treat menu editors as trusted.

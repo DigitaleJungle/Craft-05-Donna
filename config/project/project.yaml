@@ -1,4 +1,37 @@
-dateModified: 1795193352
+dateModified: 1796631556
+elementSources:
+  craft\elements\Entry:
+    -
+      defaultSort:
+        - structure
+        - asc
+      defaultViewMode: ''
+      disabled: false
+      key: 'section:4e792ecf-0084-4c8b-ad6b-aeff582138b9' # Pagina
+      page: Entries
+      tableAttributes:
+        - status
+        - uri
+      type: native
+    -
+      defaultSort:
+        - postDate
+        - desc
+      defaultViewMode: ''
+      disabled: true
+      key: '*'
+      page: Entries
+      tableAttributes:
+        - status
+        - section
+        - postDate
+        - expiryDate
+        - link
+      type: native
+elementSourcesPages:
+  craft\elements\Entry:
+    Entries:
+      icon: file
 fs:
   cloudinary:
     name: Cloudinary
@@ -30,22 +63,33 @@ meta:
   __names__:
     0d1afeea-2a98-4702-acb3-f63560fb7eab: 'Korte Rijke Tekst zonder H1' # Korte Rijke Tekst zonder H1
     1cb50d21-4d84-414b-9e24-21da43fd7b53: 'Algemene Configuratie' # Algemene Configuratie
+    4e792ecf-0084-4c8b-ad6b-aeff582138b9: Pagina # Pagina
     6b47ac04-fae5-4489-a9a2-6dcf0a2479f3: Vertalingen # Vertalingen
+    6c3111a7-f1be-4520-ab6a-6f0529b03aca: Lightswitch # Lightswitch
     7a49e618-c7d4-4eaf-9d03-21485fd787da: Archived # Archived
     7ffdfd36-7734-4748-b81e-237d6f77de6f: 'Sociale Kanalen' # Sociale Kanalen
+    08b41129-cc98-421e-bbdd-0cc65b6cd3c5: 'Rich Text' # Rich Text
+    09fa7be5-d809-4e51-ac59-99c10c7fd776: Pagina # Pagina
+    11e66d5b-e654-49e4-99f1-a55d76e36b01: Secties # Secties
     14cf6089-a079-4523-bba2-29e524a8370a: Afbeelding # Afbeelding
+    033eda8c-ca50-488c-8e4e-46ec03ca16fb: 'Code Snippets' # Code Snippets
     61f50be0-c91b-4420-8fa7-a164a9627f0e: Cloudinary # Cloudinary
     064db357-5bd4-42bb-8917-a1f1a4f0d4d5: New # New
+    66a68b2d-6987-4d92-8d0d-e1f7997a2ece: Vertalingen # Vertalingen
     0153fe0a-6367-4650-b3f1-a3f71b9ea062: Afbeeldingen # Afbeeldingen
+    320cc6a4-0907-49ff-a8e2-ef753725f1c6: Sectie # Sectie
     43081c08-917f-47d9-89d8-d198e04bd751: Link # Link
     1869565a-c70f-4243-a46f-b63a2c6e2b52: Draft # Draft
     14888277-4e7f-426c-bec3-4c0ce3d5a25c: Formulier # Formulier
     ab857b30-7e5f-4d9c-a740-ac6d15843b29: Nederlands # Nederlands
     ae13b1a5-a40a-4e61-a3aa-9ed0bc9f9faf: 'main Menu' # main Menu
     b02dc466-76dc-48ac-9fa2-f1a0f2d94371: 'Grote Titel' # Grote Titel
+    b57b00ba-c70f-4e8f-9bfc-2668d1912af7: Inhoudsblokken # Inhoudsblokken
     b575c543-72da-44f7-b508-81ee110ced49: 'Stijl & Opmaak' # Stijl & Opmaak
     be07e03d-1c05-46b5-a373-53f308dce9e6: Active # Active
     c5c66daa-734e-4c55-8b7a-fb3bc33dc9e8: $PROJECT_NAME # $PROJECT_NAME
+    c31a98fc-f2d1-47d9-824a-53304014f3cc: Achtergrondkleur # Achtergrondkleur
+    c49016ec-75e5-40ed-8840-02313d385633: Padding # Padding
     c9669560-d701-485b-be4d-53b5a3af6709: 'Platte Tekst' # Platte Tekst
     d4ecdb56-3a81-4556-9fa7-7b28a2ff0918: Engels # Engels
     ea4dcda8-1c8d-48aa-905c-4a55180e3f95: Frans # Frans
@@ -82,6 +126,11 @@ plugins:
     enabled: true
     licenseKey: $GALLERY_KEY
     schemaVersion: 1.2.1
+  easy-layout:
+    edition: standard
+    enabled: true
+    licenseKey: 7VIB0J5RY46UIG6HVC7CX5L5
+    schemaVersion: 1.0.1
   embeddedassets:
     edition: standard
     enabled: true
@@ -94,7 +143,7 @@ plugins:
     edition: standard
     enabled: true
     licenseKey: $FORMIE_KEY
-    schemaVersion: 4.0.111
+    schemaVersion: 4.0.120
     settings:
       ajaxTimeout: 10
       alertEmails: null
@@ -201,7 +250,7 @@ plugins:
   free-nav:
     edition: standard
     enabled: true
-    schemaVersion: 1.0.1
+    schemaVersion: 1.0.3
     settings:
       activeClass: active
       ariaEnabled: true
@@ -213,7 +262,7 @@ plugins:
   llm-ready:
     edition: standard
     enabled: true
-    schemaVersion: 1.5.0
+    schemaVersion: 1.6.0
   phone-number:
     edition: standard
     enabled: true

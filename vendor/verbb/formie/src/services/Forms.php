@@ -31,7 +31,10 @@ use craft\base\FieldInterface;
 use craft\base\NestedElementInterface;
 use craft\db\Query;
 use craft\elements\User as UserElement;
+use craft\elements\db\ElementQuery;
+use craft\elements\db\ElementQueryInterface;
 use craft\errors\GqlException;
+use craft\events\PopulateElementEvent;
 use craft\helpers\Cp;
 use craft\helpers\Json;
 use craft\helpers\Typecast;
@@ -241,7 +244,9 @@ class Forms extends Component
         } catch (GqlException) {
             return new SchemaSnapshot(new GqlSchema(['scope' => []]));
         }
+
         $key = hash('sha256', Json::encode($schema->scope));
+
         return $this->_gqlSnapshots[$key] ??= new SchemaSnapshot($schema);
     }
 
@@ -425,6 +430,7 @@ class Forms extends Component
             if (array_is_list($content)) {
                 return $content;
             }
+
             return [$content];
         }, $tabs));
 
@@ -534,28 +540,25 @@ class Forms extends Component
             $query->andWhere(['elements.revisionId' => null]);
         }
 
-        foreach ($query->all() as $info) {
+        $relations = $query->all();
+        $elementSiteIds = $this->_getElementSiteIdsByElementId(array_map(fn($info) => (int)$info['id'], array_filter($relations, fn($info) => $info['siteId'] === null)));
+        $this->_preloadFormUsageElements($relations, $elementSiteIds);
+
+        foreach ($relations as $info) {
             $elementId = (int)$info['id'];
             $elementType = $info['type'];
             $relationSiteId = $info['siteId'] !== null ? (int)$info['siteId'] : null;
             $fieldId = (int)$info['fieldId'];
 
-            if (isset($this->_getFormLookupCache()->fieldsById[$fieldId])) {
+            if (array_key_exists($fieldId, $this->_getFormLookupCache()->fieldsById)) {
                 $field = $this->_getFormLookupCache()->fieldsById[$fieldId];
             } else {
                 $field = Craft::$app->getFields()->getFieldById($fieldId);
                 $this->_getFormLookupCache()->fieldsById[$fieldId] = $field;
             }
 
-            foreach ($this->_resolveFormUsageSiteIds($elementId, $relationSiteId, $elementType) as $siteId) {
-                $cacheKey = $elementId . '_' . $siteId;
-
-                if (isset($this->_getFormLookupCache()->elementsByIdAndSite[$cacheKey])) {
-                    $element = $this->_getFormLookupCache()->elementsByIdAndSite[$cacheKey];
-                } else {
-                    $element = $this->_getFormUsageElement($elementId, $elementType, $siteId);
-                    $this->_getFormLookupCache()->elementsByIdAndSite[$cacheKey] = $element;
-                }
+            foreach ($this->_resolveFormUsageSiteIds($elementId, $relationSiteId, $elementType, $elementSiteIds) as $siteId) {
+                $element = $this->_getFormUsageElement($elementId, $elementType, $siteId);
 
                 if (!$element) {
                     continue;
@@ -643,46 +646,268 @@ class Forms extends Component
     // Private Methods
     // =========================================================================
 
-    private function _resolveFormUsageSiteIds(int $elementId, ?int $relationSiteId, string $elementType): array
+    private function _resolveFormUsageSiteIds(int $elementId, ?int $relationSiteId, string $elementType, array $elementSiteIds): array
     {
         if ($relationSiteId && $this->_getFormUsageElement($elementId, $elementType, $relationSiteId)) {
             return [$relationSiteId];
         }
 
-        return $this->_getElementSiteIds($elementId);
+        return $elementSiteIds[$elementId] ?? $this->_getElementSiteIdsByElementId([$elementId])[$elementId] ?? [];
     }
 
-    private function _getElementSiteIds(int $elementId): array
+    private function _getElementSiteIdsByElementId(array $elementIds): array
     {
-        $siteIds = (new Query())
-            ->select(['siteId'])
-            ->from([Table::ELEMENTS_SITES])
-            ->where(['elementId' => $elementId])
-            ->column();
+        if (!$elementIds) {
+            return [];
+        }
 
-        return array_map('intval', $siteIds);
+        $siteIds = [];
+
+        $rows = (new Query())
+            ->select(['elementId', 'siteId'])
+            ->from([Table::ELEMENTS_SITES])
+            ->where(['elementId' => array_values(array_unique($elementIds))])
+            ->orderBy(['elementId' => SORT_ASC, 'siteId' => SORT_ASC])
+            ->all();
+
+        foreach ($rows as $row) {
+            $siteIds[(int)$row['elementId']][] = (int)$row['siteId'];
+        }
+
+        return $siteIds;
+    }
+
+    /**
+     * Loads the related elements and their owners with one query for each element type, site and depth.
+     *
+     * Owners are found from raw rows first, then everything is loaded from the root down, so each nested
+     * element is created with its owner already set. Otherwise Craft queries every nested element's owner
+     * while creating it, because its field layout comes from the owner.
+     */
+    private function _preloadFormUsageElements(array $relations, array $elementSiteIds): void
+    {
+        $idsByTypeAndSite = [];
+
+        foreach ($relations as $info) {
+            $elementId = (int)$info['id'];
+            $siteIds = $info['siteId'] !== null ? [(int)$info['siteId']] : ($elementSiteIds[$elementId] ?? []);
+
+            foreach ($siteIds as $siteId) {
+                $idsByTypeAndSite[$info['type']][$siteId][$elementId] = $elementId;
+            }
+        }
+
+        try {
+            foreach ($this->_getFormUsageLoadOrder($idsByTypeAndSite) as $level) {
+                $this->_loadFormUsageElements($level);
+            }
+        } catch (Throwable) {
+            // Elements that fail to load in bulk are loaded one at a time, which skips any that fail again.
+        }
+
+        $this->_loadFormUsageElements($idsByTypeAndSite);
+    }
+
+    /**
+     * Groups the given elements and their uncached owners by depth from their root owner, then by element type and site.
+     */
+    private function _getFormUsageLoadOrder(array $idsByTypeAndSite): array
+    {
+        $cache = $this->_getFormLookupCache();
+        $nodes = [];
+        $owners = [];
+        $pending = [];
+
+        foreach ($idsByTypeAndSite as $elementType => $idsBySite) {
+            foreach ($idsBySite as $siteId => $elementIds) {
+                foreach ($elementIds as $elementId) {
+                    $nodes[$elementId . '_' . $siteId] = [$elementType, $siteId, $elementId];
+                    $pending[$elementType][$siteId][$elementId] = $elementId;
+                    $cache->elementTypesById[$elementId] ??= $elementType;
+                }
+            }
+        }
+
+        // Read each level's owner IDs from raw rows, then their types, until no new owners turn up.
+        while ($pending) {
+            $ownerIdsBySite = [];
+
+            foreach ($pending as $elementType => $idsBySite) {
+                if (!class_exists($elementType) || !is_subclass_of($elementType, NestedElementInterface::class)) {
+                    continue;
+                }
+
+                foreach ($idsBySite as $siteId => $elementIds) {
+                    $elementIds = array_values(array_filter($elementIds, fn($elementId) => !array_key_exists($elementId . '_' . $siteId, $cache->elementsByIdAndSite)));
+
+                    if (!$elementIds) {
+                        continue;
+                    }
+
+                    $rows = $this->_getFormUsageElementQuery($elementType, $siteId)
+                        ->id($elementIds)
+                        ->asArray()
+                        ->all();
+
+                    foreach ($rows as $row) {
+                        $ownerId = (int)($row['ownerId'] ?? $row['primaryOwnerId'] ?? 0);
+
+                        if ($ownerId) {
+                            $owners[$row['id'] . '_' . $siteId] = $ownerId . '_' . $siteId;
+
+                            if (!isset($nodes[$ownerId . '_' . $siteId]) && !array_key_exists($ownerId . '_' . $siteId, $cache->elementsByIdAndSite)) {
+                                $ownerIdsBySite[$siteId][$ownerId] = $ownerId;
+                            }
+                        }
+                    }
+                }
+            }
+
+            $this->_cacheElementTypesForFormUsage($ownerIdsBySite ? array_merge(...array_values(array_map('array_values', $ownerIdsBySite))) : []);
+            $pending = [];
+
+            foreach ($ownerIdsBySite as $siteId => $ownerIds) {
+                foreach ($ownerIds as $ownerId) {
+                    if ($ownerType = $cache->elementTypesById[$ownerId] ?? null) {
+                        $nodes[$ownerId . '_' . $siteId] = [$ownerType, $siteId, $ownerId];
+                        $pending[$ownerType][$siteId][$ownerId] = $ownerId;
+                    }
+                }
+            }
+        }
+
+        // An element's depth is its distance from the root owner, so owners always load before the elements they own.
+        $depths = [];
+        $getDepth = function(string $key, array $path = []) use (&$getDepth, &$depths, $nodes, $owners): int {
+            if (isset($depths[$key])) {
+                return $depths[$key];
+            }
+
+            $ownerKey = $owners[$key] ?? null;
+            $hasOwnerToLoad = $ownerKey && isset($nodes[$ownerKey]) && !isset($path[$ownerKey]);
+
+            return $depths[$key] = $hasOwnerToLoad ? $getDepth($ownerKey, $path + [$key => true]) + 1 : 0;
+        };
+
+        $levels = [];
+
+        foreach ($nodes as $key => [$elementType, $siteId, $elementId]) {
+            $levels[$getDepth($key)][$elementType][$siteId][$elementId] = $elementId;
+        }
+
+        ksort($levels);
+
+        return $levels;
+    }
+
+    /**
+     * Loads and caches the given elements that aren't cached yet.
+     */
+    private function _loadFormUsageElements(array $idsByTypeAndSite): void
+    {
+        $cache = $this->_getFormLookupCache();
+
+        foreach ($idsByTypeAndSite as $elementType => $idsBySite) {
+            if (!class_exists($elementType)) {
+                continue;
+            }
+
+            foreach ($idsBySite as $siteId => $elementIds) {
+                $elementIds = array_values(array_filter($elementIds, fn($elementId) => !array_key_exists($elementId . '_' . $siteId, $cache->elementsByIdAndSite)));
+
+                if (!$elementIds) {
+                    continue;
+                }
+
+                $query = $this->_getFormUsageElementQuery($elementType, $siteId)
+                    ->id($elementIds)
+                    ->indexBy('id');
+
+                if ($query instanceof ElementQuery && is_subclass_of($elementType, NestedElementInterface::class)) {
+                    $query->on(ElementQuery::EVENT_BEFORE_POPULATE_ELEMENT, fn(PopulateElementEvent $event) => $this->_setFormUsageOwner($event));
+                }
+
+                $elements = $query->all();
+
+                foreach ($elementIds as $elementId) {
+                    $cache->elementsByIdAndSite[$elementId . '_' . $siteId] = $elements[$elementId] ?? null;
+                }
+            }
+        }
+    }
+
+    /**
+     * Gives a nested element its cached owner as it's created, as Craft does for queries limited to one owner.
+     */
+    private function _setFormUsageOwner(PopulateElementEvent $event): void
+    {
+        $primaryOwnerId = $event->row['primaryOwnerId'] ?? null;
+        $siteId = $event->row['siteId'] ?? null;
+
+        if (!$primaryOwnerId || !$siteId || (isset($event->row['ownerId']) && $event->row['ownerId'] != $primaryOwnerId)) {
+            return;
+        }
+
+        $owner = $this->_getFormLookupCache()->elementsByIdAndSite[$primaryOwnerId . '_' . $siteId] ?? null;
+
+        if ($owner) {
+            $event->row['owner'] = $owner;
+            $event->row['primaryOwner'] = $owner;
+        }
     }
 
     private function _getFormUsageElement(int $elementId, string $elementType, int $siteId): ?ElementInterface
     {
-        $elementsService = Craft::$app->getElements();
-        $element = $elementsService->getElementById($elementId, $elementType, $siteId);
+        $cache = $this->_getFormLookupCache();
+        $cacheKey = $elementId . '_' . $siteId;
 
-        if ($element) {
-            return $element;
+        // Missing elements are cached as null, so they aren't queried again.
+        if (array_key_exists($cacheKey, $cache->elementsByIdAndSite)) {
+            return $cache->elementsByIdAndSite[$cacheKey];
         }
 
-        /** @var ElementInterface|null $element */
-        $element = $elementsService->createElementQuery($elementType)
-            ->id($elementId)
+        $element = class_exists($elementType) ? $this->_getFormUsageElementQuery($elementType, $siteId)->id($elementId)->one() : null;
+
+        return $cache->elementsByIdAndSite[$cacheKey] = $element;
+    }
+
+    private function _getFormUsageElementQuery(string $elementType, int $siteId): ElementQueryInterface
+    {
+        // Match Elements::getElementById(), which ignores status and includes drafts and revisions.
+        return Craft::$app->getElements()->createElementQuery($elementType)
             ->siteId($siteId)
             ->status(null)
             ->drafts(null)
             ->provisionalDrafts(null)
-            ->revisions(null)
-            ->one();
+            ->revisions(null);
+    }
 
-        return $element;
+    private function _getElementTypeForFormUsage(int $elementId): ?string
+    {
+        $this->_cacheElementTypesForFormUsage([$elementId]);
+
+        return $this->_getFormLookupCache()->elementTypesById[$elementId];
+    }
+
+    private function _cacheElementTypesForFormUsage(array $elementIds): void
+    {
+        $cache = $this->_getFormLookupCache();
+        $elementIds = array_values(array_unique(array_filter($elementIds, fn($elementId) => !array_key_exists($elementId, $cache->elementTypesById))));
+
+        if (!$elementIds) {
+            return;
+        }
+
+        $types = (new Query())
+            ->select(['type'])
+            ->from([Table::ELEMENTS])
+            ->where(['id' => $elementIds])
+            ->indexBy('id')
+            ->column();
+
+        foreach ($elementIds as $elementId) {
+            $cache->elementTypesById[$elementId] = $types[$elementId] ?? null;
+        }
     }
 
     private function _populateFormFromPost(Form $form, bool $applyDefaultStencil = true, bool $allowNotificationChanges = false, ?array $oldIntegrationPolicySettings = null): Form
@@ -891,6 +1116,7 @@ class Forms extends Component
 
             $mapping = ReferenceSlot::fromStored($mapping)->toArray();
         }
+
         unset($mapping);
         ksort($policy['updateElementMapping']);
 
@@ -968,6 +1194,7 @@ class Forms extends Component
                 $this->_normalizeBuilderRowReferences($page['rows'], $existingReferences, $assignedReferences, $referenceMap, $newFieldCounter);
             }
         }
+
         unset($page);
 
         $bodyParams['pages'] = $pages;
@@ -989,6 +1216,7 @@ class Forms extends Component
                     $this->_stripBuilderPrivateKeys($item);
                 }
             }
+
             unset($item);
 
             return;
@@ -1005,6 +1233,7 @@ class Forms extends Component
                 $this->_stripBuilderPrivateKeys($item);
             }
         }
+
         unset($item);
     }
 
@@ -1050,8 +1279,10 @@ class Forms extends Component
                     $this->_normalizeBuilderRowReferences($field['settings']['rows'], $existingReferences, $assignedReferences, $referenceMap, $newFieldCounter);
                 }
             }
+
             unset($field);
         }
+
         unset($row);
     }
 
@@ -1097,6 +1328,7 @@ class Forms extends Component
             $value = preg_replace_callback('/\{field:[^}]+\}/', function(array $matches) use ($referenceMap) {
                 return References::remapFieldReferenceToken($matches[0], $referenceMap);
             }, $value);
+
             return;
         }
 
@@ -1107,6 +1339,7 @@ class Forms extends Component
         foreach ($value as &$nestedValue) {
             $this->_remapBuilderFieldReferenceTokens($nestedValue, $referenceMap);
         }
+
         unset($nestedValue);
     }
 
@@ -1188,21 +1421,15 @@ class Forms extends Component
 
             if ($element instanceof NestedElementInterface && $element->ownerId) {
                 try {
-                    // Retrieve (or cache) the owner element using per-site cache key.
+                    // Owners can be a different element type, such as the entry that owns a Content Block.
                     $ownerId = $element->ownerId;
-                    $ownerCacheKey = $ownerId . '_' . $element->siteId;
-
-                    if (isset($this->_getFormLookupCache()->elementsByIdAndSite[$ownerCacheKey])) {
-                        $ownerElement = $this->_getFormLookupCache()->elementsByIdAndSite[$ownerCacheKey];
-                    } else {
-                        $ownerElement = $this->_getFormUsageElement($ownerId, $element::class, $element->siteId);
-                        $this->_getFormLookupCache()->elementsByIdAndSite[$ownerCacheKey] = $ownerElement;
-                    }
+                    $ownerType = $this->_getElementTypeForFormUsage($ownerId);
+                    $ownerElement = $ownerType ? $this->_getFormUsageElement($ownerId, $ownerType, $element->siteId) : null;
 
                     // Retrieve (or cache) the owner field using its id.
                     $fieldId = $element->fieldId;
 
-                    if (isset($this->_getFormLookupCache()->fieldsById[$fieldId])) {
+                    if (array_key_exists($fieldId, $this->_getFormLookupCache()->fieldsById)) {
                         $ownerField = $this->_getFormLookupCache()->fieldsById[$fieldId];
                     } else {
                         $ownerField = Craft::$app->getFields()->getFieldById($fieldId);
@@ -1320,6 +1547,7 @@ class Forms extends Component
 
             if (!$layoutId) {
                 $this->_cacheFormLookup($form);
+
                 continue;
             }
 

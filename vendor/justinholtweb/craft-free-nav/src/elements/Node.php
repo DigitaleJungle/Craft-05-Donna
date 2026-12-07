@@ -7,11 +7,16 @@ use craft\base\Element;
 use craft\base\ElementInterface;
 use craft\elements\actions\Delete;
 use craft\elements\actions\SetStatus;
+use craft\elements\db\ElementQueryInterface;
+use craft\elements\Entry;
 use craft\helpers\App;
+use craft\helpers\ArrayHelper;
 use craft\helpers\Html;
 use craft\helpers\Json;
 use craft\helpers\Template;
 use craft\helpers\UrlHelper;
+use DateTime;
+use justinholt\freenav\elements\conditions\visibility\NodeVisibilityCondition;
 use justinholt\freenav\elements\db\NodeQuery;
 use justinholt\freenav\enums\NodeType as NodeTypeEnum;
 use justinholt\freenav\enums\Propagation;
@@ -21,6 +26,7 @@ use justinholt\freenav\gql\interfaces\NodeInterface;
 use justinholt\freenav\models\Menu;
 use justinholt\freenav\models\VisibilityRule;
 use justinholt\freenav\records\NodeRecord;
+use justinholt\freenav\services\GeneratedNodes;
 use Twig\Markup;
 use yii\base\InvalidConfigException;
 
@@ -38,8 +44,18 @@ class Node extends Element
     public array|string|null $data = null;
     public bool $newWindow = false;
     public ?string $icon = null;
+    public ?string $craftIcon = null;
     public ?string $badge = null;
     public array|string|null $visibilityRules = null;
+
+    /**
+     * What the node lists as generated children, if anything: `{source, entry, depth, limit,
+     * position}`, see {@see GeneratedNodes}.
+     */
+    public array|string|null $generator = null;
+
+    /** Whether the node was generated from its parent's source rather than stored. */
+    public bool $isGenerated = false;
     public ?bool $deletedWithMenu = null;
     public mixed $content = null;
 
@@ -58,6 +74,9 @@ class Node extends Element
     private ?ElementInterface $_linkedElement = null;
     private ?bool $_linkedElementLoaded = false;
     private ?Menu $_menu = null;
+
+    /** @var array<string, array>|null Craft's icon index, loaded once */
+    private static ?array $_craftIcons = null;
 
     public static function displayName(): string
     {
@@ -259,6 +278,101 @@ class Node extends Element
         return $this->_linkedElement;
     }
 
+    /**
+     * Whether a visitor could follow the node's link: true for nodes that don't link to an element,
+     * otherwise whether the element exists on the node's site and is live there (not disabled, and
+     * for entries and products not pending or expired). `getElementById()` ignores status, so a
+     * disabled page would otherwise stay in the menu as a link to a 404.
+     */
+    public function isLinkedElementLive(): bool
+    {
+        if (!$this->getNodeType()->isElement()) {
+            return true;
+        }
+
+        $status = $this->getLinkedElement()?->getStatus();
+
+        return $status === Element::STATUS_ENABLED || $status === Entry::STATUS_LIVE;
+    }
+
+    /**
+     * When the linked element next goes live or expires on its own (a future post or expiry
+     * date), so a cached render doesn't outlive it.
+     */
+    public function getLinkedElementStatusChangeDate(): ?DateTime
+    {
+        if (!$this->getNodeType()->isElement()) {
+            return null;
+        }
+
+        $element = $this->getLinkedElement();
+        $now = new DateTime();
+        $next = null;
+
+        foreach (['postDate', 'expiryDate'] as $attribute) {
+            // Entries and Commerce products have these; other element types don't.
+            $date = $element && $element->canGetProperty($attribute) ? ArrayHelper::getValue($element, $attribute) : null;
+
+            if ($date instanceof DateTime && $date > $now && ($next === null || $date < $next)) {
+                $next = $date;
+            }
+        }
+
+        return $next;
+    }
+
+    /**
+     * Sets the linked element without a lookup, for nodes built from an element already loaded.
+     */
+    public function setLinkedElement(?ElementInterface $element): void
+    {
+        $this->_linkedElement = $element;
+        $this->_linkedElementLoaded = true;
+    }
+
+    /**
+     * The node's generator settings, or null when it doesn't list anything.
+     */
+    public function getGeneratorConfig(): ?array
+    {
+        $config = is_string($this->generator) ? Json::decodeIfJson($this->generator) : $this->generator;
+
+        return GeneratedNodes::normalizeConfig($config);
+    }
+
+    /**
+     * A custom field's value for templates: the node's own when its menu's layout has the field
+     * and it isn't empty, otherwise the linked element's field of the same handle (generated
+     * children have no values of their own). Null when neither has the field.
+     */
+    public function getMenuFieldValue(string $handle): mixed
+    {
+        $value = $this->getFieldLayout()?->getFieldByHandle($handle) !== null ? $this->getFieldValue($handle) : null;
+
+        if (!self::_isEmptyFieldValue($value)) {
+            return $value;
+        }
+
+        $element = $this->getLinkedElement();
+
+        if ($element !== null && $element->getFieldLayout()?->getFieldByHandle($handle) !== null) {
+            return $element->getFieldValue($handle);
+        }
+
+        return $value;
+    }
+
+    private static function _isEmptyFieldValue(mixed $value): bool
+    {
+        return match (true) {
+            $value === null, $value === '', $value === [] => true,
+            $value instanceof ElementQueryInterface => !$value->exists(),
+            $value instanceof \Countable => count($value) === 0,
+            $value instanceof \Stringable => trim((string)$value) === '',
+            default => false,
+        };
+    }
+
     public function isActive(): bool
     {
         $request = Craft::$app->getRequest();
@@ -382,10 +496,25 @@ class Node extends Element
             $attrs['rel'] = 'noopener noreferrer';
         }
 
-        // Custom attributes. Unsafe names are skipped here as well as refused on save, so a menu
-        // saved before 5.2.1 (or written straight to the database) can't put script on the page.
-        $customAttrs = $this->getCustomAttributesArray();
-        foreach ($customAttrs as $attr) {
+        $attrs = array_merge($attrs, $this->getSafeCustomAttributes());
+
+        // ARIA attributes
+        $ariaAttrs = $this->getAriaAttributes();
+        $attrs = array_merge($attrs, $ariaAttrs);
+
+        return array_merge($attrs, $extra);
+    }
+
+    /**
+     * The node's custom attributes as `name => value`. Unsafe names are skipped here as well as
+     * refused on save, so a menu saved before 5.2.1 (or written straight to the database) can't
+     * put script on the page.
+     */
+    public function getSafeCustomAttributes(): array
+    {
+        $attrs = [];
+
+        foreach ($this->getCustomAttributesArray() as $attr) {
             if (!is_array($attr) || empty($attr['key']) || !self::isSafeAttributeName((string)$attr['key'])) {
                 continue;
             }
@@ -393,15 +522,34 @@ class Node extends Element
             $value = self::customAttributeValue($attr['value'] ?? null);
 
             if ($value !== null) {
-                $attrs[$attr['key']] = $value;
+                $attrs[(string)$attr['key']] = $value;
             }
         }
 
-        // ARIA attributes
-        $ariaAttrs = $this->getAriaAttributes();
-        $attrs = array_merge($attrs, $ariaAttrs);
+        return $attrs;
+    }
 
-        return array_merge($attrs, $extra);
+    /**
+     * The custom attributes as HTML (with a leading space), for templates that write the rest of
+     * the link's attributes themselves, as the presets do. Names in `$except` are left out so the
+     * tag doesn't get them twice — except `rel`, which is only left out when the node opens in a
+     * new window (the template's `noopener noreferrer` wins then).
+     */
+    public function getCustomAttributesHtml(array $except = []): Markup
+    {
+        $except = array_map('strtolower', $except);
+
+        if (!$this->newWindow) {
+            $except = array_diff($except, ['rel']);
+        }
+
+        $attrs = array_filter(
+            $this->getSafeCustomAttributes(),
+            fn(string $name) => !in_array(strtolower($name), $except, true),
+            ARRAY_FILTER_USE_KEY,
+        );
+
+        return Template::raw($attrs ? Html::renderTagAttributes($attrs) : '');
     }
 
     public function getAriaAttributes(): array
@@ -421,15 +569,17 @@ class Node extends Element
         return $attrs;
     }
 
+    /**
+     * Whether the node should be shown to the current visitor: its linked element (if it has one) is
+     * live, and every visibility rule passes.
+     */
     public function isVisible(): bool
     {
-        $rules = $this->getVisibilityRulesArray();
-
-        if (empty($rules)) {
-            return true;
+        if (!$this->isLinkedElementLive()) {
+            return false;
         }
 
-        foreach ($rules as $ruleData) {
+        foreach ($this->getVisibilityRulesArray() as $ruleData) {
             $rule = new VisibilityRule($ruleData);
             if (!$rule->evaluate()) {
                 return false;
@@ -439,13 +589,75 @@ class Node extends Element
         return true;
     }
 
+    public function hasIcon(): bool
+    {
+        return self::craftIconSvg($this->craftIcon) !== null || !empty($this->icon);
+    }
+
+    /**
+     * The node's icon: the Craft icon inline as SVG when one is chosen, otherwise an `<i>` with
+     * the icon class.
+     */
     public function getIconHtml(): ?Markup
     {
+        $svg = self::craftIconSvg($this->craftIcon);
+
+        if ($svg !== null) {
+            return Template::raw(Html::tag('span', $svg, ['class' => 'freenav-icon', 'aria-hidden' => 'true']));
+        }
+
         if (empty($this->icon)) {
             return null;
         }
 
         return Template::raw(Html::tag('i', '', ['class' => $this->icon, 'aria-hidden' => 'true']));
+    }
+
+    /**
+     * Whether `$name` is one of the free Font Awesome icons Craft ships.
+     *
+     * Craft's icon set also holds Font Awesome Pro icons, which are licensed for the control
+     * panel only; menus print on the front end, so only the free ones may be chosen. The name
+     * also becomes a file path, so it must be in the index, not merely look like a name.
+     */
+    public static function isAllowedCraftIcon(string $name): bool
+    {
+        if (!preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $name)) {
+            return false;
+        }
+
+        if (self::$_craftIcons === null) {
+            $index = Craft::getAlias('@app/icons/index.php', false);
+            self::$_craftIcons = $index && is_file($index) ? (require $index) : [];
+        }
+
+        return isset(self::$_craftIcons[$name]) && empty(self::$_craftIcons[$name]['pro']);
+    }
+
+    /**
+     * The SVG markup of an allowed Craft icon, or null.
+     */
+    public static function craftIconSvg(?string $name): ?string
+    {
+        if ($name === null || $name === '' || !self::isAllowedCraftIcon($name)) {
+            return null;
+        }
+
+        $file = Craft::getAlias("@appicons/$name.svg", false);
+
+        if (!$file || !is_file($file)) {
+            return null;
+        }
+
+        $svg = file_get_contents($file);
+
+        if ($svg === false) {
+            return null;
+        }
+
+        // Craft's icon files carry no size, and the front end has no control panel CSS
+        // to give them one: size to the text and take its colour.
+        return Html::modifyTagAttributes($svg, ['width' => '1em', 'height' => '1em', 'fill' => 'currentColor', 'focusable' => 'false']);
     }
 
     public function getBadgeHtml(): ?Markup
@@ -610,8 +822,11 @@ class Node extends Element
         $record->data = is_array($this->data) ? Json::encode($this->data) : $this->data;
         $record->newWindow = $this->newWindow;
         $record->icon = $this->icon;
+        $record->craftIcon = $this->craftIcon ?: null;
         $record->badge = $this->badge;
         $record->visibilityRules = is_array($this->visibilityRules) ? Json::encode($this->visibilityRules) : $this->visibilityRules;
+        $config = $this->getGeneratorConfig();
+        $record->generator = $config !== null ? Json::encode($config) : null;
         $record->deletedWithMenu = $this->deletedWithMenu;
 
         $record->save(false);
@@ -667,6 +882,42 @@ class Node extends Element
         $rules[] = [['urlSuffix'], function(string $attribute) {
             if (!preg_match('/^[?#&\/]/', (string)$this->urlSuffix)) {
                 $this->addError($attribute, Craft::t('free-nav', 'A URL suffix starts with #, ?, & or /.'));
+            }
+        }, 'skipOnEmpty' => true];
+        $rules[] = [['craftIcon'], function(string $attribute) {
+            if (!self::isAllowedCraftIcon((string)$this->craftIcon)) {
+                $this->addError($attribute, Craft::t('free-nav', '“{icon}” isn’t one of Craft’s free icons.', ['icon' => $this->craftIcon]));
+            }
+        }, 'skipOnEmpty' => true];
+        $rules[] = [['generator'], function(string $attribute) {
+            $error = GeneratedNodes::configError($this->generator);
+
+            if ($error !== null) {
+                $this->addError($attribute, $error);
+            }
+        }];
+        $rules[] = [['visibilityRules'], function(string $attribute) {
+            $rules = is_string($this->visibilityRules) ? Json::decodeIfJson($this->visibilityRules) : $this->visibilityRules;
+
+            if (!is_array($rules)) {
+                $this->addError($attribute, Craft::t('free-nav', 'Visibility rules must be a list of rules.'));
+                return;
+            }
+
+            foreach ($rules as $data) {
+                $rule = is_array($data) ? new VisibilityRule() : null;
+
+                if ($rule) {
+                    $rule->setAttributes(array_intersect_key($data, array_flip(['type', 'operator', 'value'])), false);
+                }
+
+                if (!$rule || !$rule->validate()) {
+                    $this->addError($attribute, $rule?->getFirstErrors() ? Craft::t('free-nav', 'Visibility rule “{type}”: {error}', [
+                        'type' => $rule->type,
+                        'error' => implode(' ', $rule->getFirstErrors()),
+                    ]) : Craft::t('free-nav', 'Visibility rules must be a list of rules.'));
+                    return;
+                }
             }
         }, 'skipOnEmpty' => true];
         $rules[] = [['customAttributes'], function(string $attribute) {
@@ -729,6 +980,74 @@ class Node extends Element
         }
 
         return is_scalar($value) ? (string)$value : null;
+    }
+
+    /**
+     * Custom attributes as posted — the editor's Key / Value table rows, a `[{key, value}]` list,
+     * or that list as JSON — in the stored form. Rows without a key are dropped. JSON that
+     * doesn't decode is returned as it was, so validation can report it.
+     */
+    public static function normalizeCustomAttributes(mixed $value): array|string|null
+    {
+        if (is_string($value)) {
+            if (trim($value) === '') {
+                return null;
+            }
+
+            $decoded = Json::decodeIfJson($value);
+
+            if (!is_array($decoded)) {
+                return $value;
+            }
+
+            $value = $decoded;
+        }
+
+        if (!is_array($value)) {
+            return null;
+        }
+
+        $attributes = [];
+
+        foreach ($value as $row) {
+            if (!is_array($row)) {
+                // Not a row: left in, so validation refuses it rather than it vanishing.
+                $attributes[] = $row;
+                continue;
+            }
+
+            $key = trim(is_scalar($row['key'] ?? null) ? (string)$row['key'] : '');
+
+            if ($key !== '') {
+                $attributes[] = ['key' => $key, 'value' => $row['value'] ?? ''];
+            }
+        }
+
+        return $attributes ?: null;
+    }
+
+    /**
+     * Visibility rules as posted: the condition builder's config (it always posts a `class`),
+     * or a `[{type, operator, value}]` list or its JSON. Builder rules replace the rules it can
+     * show; any others the node had (such as `custom`) are kept.
+     */
+    public function setVisibilityRulesFromPost(mixed $value): void
+    {
+        if (is_array($value) && array_key_exists('class', $value)) {
+            $rules = array_merge(
+                NodeVisibilityCondition::fromPost($value)->toRules(),
+                NodeVisibilityCondition::rulesItCantShow($this->getVisibilityRulesArray()),
+            );
+            $this->visibilityRules = $rules ?: null;
+
+            return;
+        }
+
+        if (is_string($value)) {
+            $value = trim($value) === '' ? null : (Json::decodeIfJson($value) ?? $value);
+        }
+
+        $this->visibilityRules = $value ?: null;
     }
 
     public static function safeCustomAttributes(?array $attributes): ?array

@@ -5,9 +5,11 @@ use verbb\formie\Formie;
 use verbb\formie\base\ChildFieldInterface;
 use verbb\formie\fields\Address;
 use verbb\formie\fields\Dropdown;
+use verbb\formie\fields\values\AddressFieldValue;
 use verbb\formie\fields\values\SingleOptionFieldValue;
 use verbb\formie\helpers\ArrayHelper;
 use verbb\formie\helpers\SchemaHelper;
+use verbb\formie\models\Notification;
 use verbb\formie\models\SlotTag;
 use verbb\formie\theme\context\RenderContext;
 
@@ -140,22 +142,68 @@ class AddressCountry extends Dropdown implements ChildFieldInterface
     }
 
 
+    /**
+     * The label for a stored country. A country no longer in the dropdown (such as after narrowing Allowed Countries)
+     * still gets its name, and text that matches no country is shown as stored.
+     */
+    public function getLabelForValue(mixed $value): string
+    {
+        if ($value instanceof SingleOptionFieldValue) {
+            $value = $value->value;
+        }
+
+        if (!is_string($value) || $value === '') {
+            return '';
+        }
+
+        if (($label = $this->_getValueLabel($value)) !== '') {
+            return $label;
+        }
+
+        $code = AddressFieldValue::codeToName($value) !== null ? $value : AddressFieldValue::nameToCode($value);
+
+        if ($code === null) {
+            return $value;
+        }
+
+        return $this->optionLabel === 'short' ? $code : (AddressFieldValue::codeToName($code) ?? $value);
+    }
+
+
     // Protected Methods
     // =========================================================================
 
     protected function defineValueAsString(mixed $value, ElementInterface $element = null): string
     {
-        return $this->_getValueLabel($value);
+        return $this->getLabelForValue($value);
     }
 
     protected function defineValueForExport(mixed $value, ElementInterface $element = null): mixed
     {
-        return $this->_getValueLabel($value);
+        return $this->getLabelForValue($value);
     }
 
     protected function defineValueForSummary(mixed $value, ElementInterface $element = null): string
     {
-        return $this->_getValueLabel($value);
+        return $this->getLabelForValue($value);
+    }
+
+    protected function defineValueForReport(mixed $value, ?ElementInterface $element = null, bool $useOptionLabels = true): mixed
+    {
+        // Labels name the country the same way as exports, rather than falling back to the stored code.
+        return $useOptionLabels ? $this->getLabelForValue($value) : parent::defineValueForReport($value, $element, false);
+    }
+
+    protected function defineValueForReferenceBlock(mixed $value, Notification $notification, ElementInterface $element = null): mixed
+    {
+        $value = parent::defineValueForReferenceBlock($value, $notification, $element);
+
+        // A country outside the dropdown has no option label, so name it the same way as exports and summaries.
+        if ($value instanceof SingleOptionFieldValue && (string)$value->label === '' && (string)$value->value !== '') {
+            return new SingleOptionFieldValue($this->getLabelForValue($value), $value->value, $value->selected, $value->valid, $value->getOptions());
+        }
+
+        return $value;
     }
 
     protected function defineSubmissionHtml(mixed $value, ?ElementInterface $element, bool $inline): string

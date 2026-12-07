@@ -1,0 +1,68 @@
+columnSuffix: null
+handle: spacing
+instructions: null
+name: Padding
+searchable: false
+settings:
+  customOptions: false
+  options:
+    -
+      __assoc__:
+        -
+          - label
+          - Geen
+        -
+          - value
+          - '0'
+        -
+          - default
+          - false
+    -
+      __assoc__:
+        -
+          - label
+          - Klein
+        -
+          - value
+          - '40'
+        -
+          - default
+          - false
+    -
+      __assoc__:
+        -
+          - label
+          - Gemiddeld
+        -
+          - value
+          - '80'
+        -
+          - default
+          - true
+    -
+      __assoc__:
+        -
+          - label
+          - Groot
+        -
+          - value
+          - '120'
+        -
+          - default
+          - false
+    -
+      __assoc__:
+        -
+          - label
+          - 'Extra groot'
+        -
+          - value
+          - '160'
+        -
+          - default
+          - false
+tip: null
+translationKeyFormat: null
+translationMethod: none
+type: craft\fields\Dropdown
+warning: null

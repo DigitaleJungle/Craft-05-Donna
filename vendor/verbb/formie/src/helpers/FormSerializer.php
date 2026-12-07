@@ -72,7 +72,9 @@ class FormSerializer
         }
 
         if ($field instanceof MissingField) {
-            $settings = $field->getSettings();
+            // Keep the original settings for when the type is available again, with the field's own label and handle.
+            // A Missing Field read back from a stencil or export document still has them in its settings.
+            $settings = array_merge($field->getSettings(), array_filter(['label' => $field->label, 'handle' => $field->handle], fn($value) => $value !== null));
         }
 
         return [
@@ -276,6 +278,19 @@ class FormSerializer
         $service = Formie::$plugin->getFields();
         $type = $node['type'] ?? '';
         $settings = Json::decodeIfJson($node['settings'] ?? []) ?: [];
+
+        // A stencil keeps a copy of each synced field from when it was saved. Use the shared definition as it is now,
+        // or saving the new form writes that copy back and reverts later edits in every form using the field.
+        if ($operation === 'stencil' && !empty($node['syncedDefinitionUid']) && is_string($node['syncedDefinitionUid'])) {
+            $definition = $service->getFieldDefinitionByUid($node['syncedDefinitionUid']);
+
+            if ($definition && $definition->type === ($node['type'] ?? '')) {
+                $current = $definition->settings;
+                $current = is_array($current['__formieMissingSettings'] ?? null) ? $current['__formieMissingSettings'] : $current;
+                $settings = array_merge($settings, $current, ['label' => $definition->label, 'handle' => $definition->handle]);
+            }
+        }
+
         $source = array_merge($settings, $node['instanceSettings'] ?? [], $node);
         $path = $prefix . ($source['handle'] ?? '');
         $existing = $operation === 'builder'
@@ -328,8 +343,15 @@ class FormSerializer
             $type = $existing instanceof MissingField ? $existing->expectedType : (string)$type;
             $this->missingTypes[] = $type;
             $this->warnings[] = "Missing field type: $type. Original settings retained.";
-            $config = ['type' => MissingField::class, 'expectedType' => $type, 'settings' => $settings ?: $source,
+            // The label and handle are the field's own, not part of the type's settings.
+            $config = ['type' => MissingField::class, 'expectedType' => $type, 'settings' => array_diff_key($settings ?: $source, ['label' => true, 'handle' => true]),
                 'label' => $source['label'] ?? 'Missing Field', 'handle' => $source['handle'] ?? 'missingField'];
+
+            // Per-form settings such as conditions or a formula aren't in the definition settings. The builder doesn't
+            // post them for a field it can't edit, so keep the saved ones. Copies carry them in the document.
+            $config['instanceSettings'] = $operation === 'builder' && $existing instanceof MissingField
+                ? $existing->getInstanceSettings()
+                : (is_array($node['instanceSettings'] ?? null) ? $node['instanceSettings'] : null);
         } else {
             if ($existing instanceof ChildFieldInterface && ($this->_parentsById[$existing->id] ?? null) !== $parent?->id && !($operation === 'import' && $this->syncedFieldImport?->ownsField($existing))) {
                 throw new InvalidConfigException('Fixed child instances cannot move to a different parent.');
@@ -441,14 +463,13 @@ class FormSerializer
             }
 
             if (!$existing && !empty($source['isSynced'])) {
-                $signed = Craft::$app->getSecurity()->validateData((string)($source['definitionToken'] ?? ''));
-                $grant = $signed ? Json::decode($signed) : [];
+                $definitionId = $service->getSyncedDefinitionIdFromToken((string)($source['definitionToken'] ?? ''), $this->_targetFormId);
 
-                if (($grant['purpose'] ?? null) !== 'field-definition' || ($grant['formId'] ?? null) !== $this->_targetFormId || ($grant['userId'] ?? null) !== Craft::$app->getUser()->getId()) {
+                if (!$definitionId) {
                     throw new InvalidConfigException('Invalid synced field selection. Select the field again.');
                 }
 
-                $definition = $service->getFieldDefinitionById((int)$grant['definitionId']);
+                $definition = $service->getFieldDefinitionById($definitionId);
 
                 if (!$definition || $definition->type !== $type) {
                     throw new InvalidConfigException('The selected synced field is unavailable.');

@@ -5,6 +5,7 @@ use verbb\formie\Formie;
 use verbb\formie\base\Field;
 use verbb\formie\base\FieldInterface;
 use verbb\formie\compatibility\messages\ValidationMessageCompatibility;
+use verbb\formie\compatibility\theme\LegacyThemeClasses;
 use verbb\formie\deprecations\RenderingDeprecations;
 use verbb\formie\elements\Form;
 use verbb\formie\elements\Submission;
@@ -154,7 +155,8 @@ class Rendering extends Component
             $pushedHere = true;
         } else {
             // Nested page renders inherit the already-normalized parent render options.
-            $this->_prepareFormForRender($form, $active->getRenderOptions());
+            $renderOptions = $active->getRenderOptions();
+            $this->_prepareFormForRender($form, $renderOptions);
         }
 
         try {
@@ -167,6 +169,7 @@ class Rendering extends Component
             $html = $form->renderTemplate('page', [
                 'form' => $form,
                 'page' => $page,
+                'renderOptions' => $renderOptions,
                 'submission' => $submission,
             ]);
 
@@ -272,6 +275,7 @@ class Rendering extends Component
                 'field' => $field,
                 'handle' => $field->handle,
                 'value' => $value,
+                'renderOptions' => $baseOptions,
                 'element' => $element,
                 'fieldLabelPrefix' => $fieldLabelPrefix,
                 'fieldLabelSuffix' => $fieldLabelSuffix,
@@ -330,17 +334,46 @@ class Rendering extends Component
             return null;
         }
 
+        // The deprecated `registerAssets()` helpers discard what this returns, so they register
+        // the assets with the page head and footer instead, as Formie 3 did.
+        $register = (bool)($renderOptions['_registerAssets'] ?? false);
+
+        if ($register) {
+            // Formie 3's helpers went through `renderForm()`, so its render options event applies here too.
+            $event = new ModifyFormRenderOptionsEvent([
+                'form' => $form,
+                'renderOptions' => $renderOptions,
+            ]);
+            $this->trigger(self::EVENT_MODIFY_FORM_RENDER_OPTIONS, $event);
+            $renderOptions = $event->renderOptions;
+        }
+
         $renderOptions = $this->_normalizeRenderOptions($renderOptions);
         $this->pushRenderFrame($form, $renderOptions);
         $output = [];
+        $includeCss = $renderOptions['includeCss'] ?? true;
+        $includeJs = $renderOptions['includeJs'] ?? true;
+        $assetOptions = $renderOptions;
+
+        if ($register) {
+            // As in `renderForm()`, assets set to manual are left for the template to output.
+            $assetSettings = $this->_resolveFormAssetSettings($form, $renderOptions);
+            $includeCss = $includeCss && $assetSettings['outputCssLocation'] !== FormTemplate::MANUAL;
+            $includeJs = $includeJs && $assetSettings['outputJsLocation'] !== FormTemplate::MANUAL;
+
+            $assetOptions = array_merge($renderOptions, [
+                'outputCssLocation' => FormTemplate::PAGE_HEADER,
+                'outputJsLocation' => FormTemplate::PAGE_FOOTER,
+            ]);
+        }
 
         try {
-            if ($renderOptions['includeCss'] ?? true) {
-                $output[] = $this->_renderResolvedFormAssets($form, self::RENDER_TYPE_CSS, true, $renderOptions);
+            if ($includeCss) {
+                $output[] = $this->_renderResolvedFormAssets($form, self::RENDER_TYPE_CSS, !$register, $assetOptions);
             }
 
-            if ($renderOptions['includeJs'] ?? true) {
-                $output[] = $this->_renderResolvedFormAssets($form, self::RENDER_TYPE_JS, true, $renderOptions);
+            if ($includeJs) {
+                $output[] = $this->_renderResolvedFormAssets($form, self::RENDER_TYPE_JS, !$register, $assetOptions);
             }
         } finally {
             $this->popRenderFrame();
@@ -646,6 +679,7 @@ class Rendering extends Component
             $cssFiles = array_filter([
                 $assetUrls['baseStyles'] ?? null,
                 $resolvedTheme->isNone() ? null : ($assetUrls['themeStyles'] ?? null),
+                $resolvedTheme->isNone() ? null : $this->_fuiVariableStyles($assetUrls),
             ]);
             $cssAttributes = $renderOptions['cssAttributes'] ?? [];
             $outputCssLocation = $assetSettings['outputCssLocation'];
@@ -680,6 +714,12 @@ class Rendering extends Component
         return TemplateHelper::raw(implode(PHP_EOL, $output));
     }
 
+    private function _fuiVariableStyles(array $assetUrls): ?string
+    {
+        // Loaded after the theme so Formie 3 `--fui-` variables map onto the theme's tokens.
+        return LegacyThemeClasses::isEnabled() ? ($assetUrls['fuiVariableStyles'] ?? null) : null;
+    }
+
     private function _renderBrowserCss(bool $inline, array $renderOptions = []): Markup
     {
         $view = Craft::$app->getView();
@@ -687,6 +727,7 @@ class Rendering extends Component
         $cssFiles = array_filter([
             $assetUrls['baseStyles'] ?? null,
             ($renderOptions['theme'] ?? 'formie') === 'none' ? null : ($assetUrls['themeStyles'] ?? null),
+            ($renderOptions['theme'] ?? 'formie') === 'none' ? null : $this->_fuiVariableStyles($assetUrls),
         ]);
         $output = [];
         $cssAttributes = $renderOptions['cssAttributes'] ?? [];

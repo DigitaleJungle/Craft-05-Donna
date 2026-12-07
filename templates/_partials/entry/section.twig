@@ -1,13 +1,34 @@
-<section style="background-color:{{ entry.color }}">
-    {{ entry.title }}
-        {% for contentBlock in entry.contentBlocks %}
-            {% set rightWidth = contentBlock.width.right ?? 0 %}
-            {% set leftWidth = contentBlock.width.left ?? 12 %}
-            {% set colWidth = max(0, min(12, rightWidth - leftWidth)) %}
-            {% set colStart = max(0, min(12 - colStop, leftWidth - colStop)) %}
-            {% set colStop = colWidth + colStart + colStop %}
-                <div id="content-{{ contentBlock.id }}" class="col-md-{{ colWidth }} offset-md-{{ colStart }}">
-                    {{ contentBlock.render({ colWidth }) }}
+{% set backgroundImage = entry.image.one() %}
+{% set colorClass = entry.colorDefault.class ?? '' %}
+{% set hasOverlay = backgroundImage and entry.overlay %}
+{% set spacing = entry.spacing.value ?? 80 %}
+{% set isFullWidth = entry.containerWidth.value == 'full' %}
+
+{% set classes = [] %}
+{% if colorClass %}{% set classes = classes|merge([colorClass]) %}{% endif %}
+{% if backgroundImage %}{% set classes = classes|merge(['bg-img']) %}{% endif %}
+{% if hasOverlay %}{% set classes = classes|merge(['default-overlay']) %}{% endif %}
+{% set classes = classes|merge(['pt-' ~ spacing, 'pb-' ~ spacing]) %}
+
+<section
+    id="section-{{ entry.id }}"
+    class="{{ classes|join(' ') }}"
+    {% if backgroundImage %}style="background-image: url('{{ backgroundImage.url }}');"{% endif %}
+>
+    <div class="{{ isFullWidth ? 'container-fluid' : 'container' }}">
+        <div class="row">
+            {% set totalWidth = 12 %}
+            {% set colStop = 0 %}
+            {% for contentBlock in entry.contentBlocks.all() %}
+                {% set leftWidth = contentBlock.width.left ?? 0 %}
+                {% set rightWidth = contentBlock.width.right ?? totalWidth %}
+                {% set colWidth = max(0, min(totalWidth, rightWidth - leftWidth)) %}
+                {% set colStart = max(0, min(totalWidth - colStop, leftWidth - colStop)) %}
+                {% set colStop = colWidth + colStart + colStop %}
+                <div id="content-{{ contentBlock.id }}" class="col-lg-{{ colWidth }} offset-lg-{{ colStart }}">
+                    {{ contentBlock.render() }}
                 </div>
-        {% endfor %}
+            {% endfor %}
+        </div>
+    </div>
 </section>

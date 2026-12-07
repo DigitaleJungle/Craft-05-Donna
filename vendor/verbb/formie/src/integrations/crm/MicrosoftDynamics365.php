@@ -291,7 +291,11 @@ class MicrosoftDynamics365 extends Crm implements OAuthProviderInterface
 
             foreach ($fields as $field) {
                 if ($field instanceof IntegrationField && $field->required && $this->normalizeFieldMappingValue($mapping[$field->handle] ?? '') === '') {
-                    $this->addError($mappingSetting, Craft::t('formie', '{name} must be mapped.', ['name' => $field->name]));
+                    $this->addError($mappingSetting, Craft::t('formie', '{integration}: {name} must be mapped for {object}.', [
+                        'integration' => $this->name,
+                        'name' => $field->name,
+                        'object' => $entity->label ?? $entity->handle,
+                    ]));
 
                     break;
                 }
@@ -413,7 +417,7 @@ class MicrosoftDynamics365 extends Crm implements OAuthProviderInterface
                 }
 
                 $mapping = $this->_getEntityMapping($entity);
-                $payload = $this->getFieldMappingValues($submission, $mapping, $this->getConfigValue($entity->handle));
+                $payload = $this->getFieldMappingValues($submission, $mapping, $entity->handle);
                 $metadata = $this->_getEntityMetadata($entity);
                 $payload = $this->prepareEntityPayload($entity, $payload, $createdEntities);
                 $endpoint = "{$metadata['entitySetName']}?\$select={$metadata['primaryIdAttribute']}";

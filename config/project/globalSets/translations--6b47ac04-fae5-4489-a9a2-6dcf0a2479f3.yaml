@@ -1,3 +1,31 @@
+fieldLayouts:
+  43436a46-558d-4395-8a36-93195c86ea44:
+    cardThumbAlignment: end
+    tabs:
+      -
+        elementCondition: null
+        elements:
+          -
+            dateAdded: '2026-12-07T08:19:16+00:00'
+            editCondition: null
+            elementCondition: null
+            elementEditCondition: null
+            fieldUid: 66a68b2d-6987-4d92-8d0d-e1f7997a2ece # Vertalingen
+            handle: null
+            instructions: null
+            label: null
+            oldFieldUid: null
+            required: false
+            tip: null
+            type: craft\fieldlayoutelements\CustomField
+            uid: 01bba81d-83c2-4d9a-93ce-e2a4f260c1a6
+            userCondition: null
+            warning: null
+            width: 100
+        name: Translations
+        uid: 4dde0b58-9f16-4492-a7ba-deca25178795
+        userCondition: null
+    thumbFieldKey: null
 handle: translations
 name: Vertalingen
 sortOrder: 4

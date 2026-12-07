@@ -8,6 +8,8 @@ use craft\gql\TypeManager;
 use craft\helpers\Json;
 use GraphQL\Type\Definition\InterfaceType;
 use GraphQL\Type\Definition\Type;
+use justinholt\freenav\elements\Node;
+use justinholt\freenav\FreeNav;
 use justinholt\freenav\gql\types\CustomAttributeType;
 use justinholt\freenav\gql\types\generators\NodeGenerator;
 
@@ -81,6 +83,17 @@ class NodeInterface extends BaseInterfaceType
                     'type' => Type::string(),
                     'description' => 'Icon class for the node.',
                 ],
+                'craftIcon' => [
+                    'name' => 'craftIcon',
+                    'type' => Type::string(),
+                    'description' => 'The name of the Craft icon chosen for the node.',
+                ],
+                'iconHtml' => [
+                    'name' => 'iconHtml',
+                    'type' => Type::string(),
+                    'description' => 'The node’s icon as HTML: the Craft icon as inline SVG, or an `<i>` with the icon class.',
+                    'resolve' => fn($source) => $source->getIconHtml()?->__toString(),
+                ],
                 'badge' => [
                     'name' => 'badge',
                     'type' => Type::string(),
@@ -136,6 +149,18 @@ class NodeInterface extends BaseInterfaceType
                         ],
                     ],
                     'resolve' => function($source, array $arguments) {
+                        // Generated children (and the children of a node that generates them) come
+                        // from their source, not the structure.
+                        if ($source->isGenerated || $source->getGeneratorConfig() !== null) {
+                            $children = FreeNav::getInstance()->getGeneratedNodes()->childrenOf($source);
+
+                            if (isset($arguments['level'])) {
+                                $children = array_values(array_filter($children, fn(Node $child) => (int)$child->level === (int)$arguments['level']));
+                            }
+
+                            return isset($arguments['limit']) ? array_slice($children, 0, max(0, (int)$arguments['limit'])) : $children;
+                        }
+
                         $query = $source->getChildren();
 
                         if (isset($arguments['limit'])) {
@@ -148,6 +173,12 @@ class NodeInterface extends BaseInterfaceType
 
                         return $query->all();
                     },
+                ],
+                'isGenerated' => [
+                    'name' => 'isGenerated',
+                    'type' => Type::nonNull(Type::boolean()),
+                    'description' => 'Whether the node was generated from its parent’s source rather than stored. Generated nodes have no ID.',
+                    'resolve' => fn($source) => $source->isGenerated,
                 ],
             ]
         ), self::getName());

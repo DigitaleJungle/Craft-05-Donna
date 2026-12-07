@@ -4,6 +4,7 @@ namespace verbb\formie\fields;
 use verbb\formie\Formie;
 use verbb\formie\base\Field;
 use verbb\formie\elements\Submission;
+use verbb\formie\fields\coercion\ScalarValueCoercer;
 use verbb\formie\fields\definitions\FieldReferenceValue;
 use verbb\formie\fields\definitions\FieldValueType;
 use verbb\formie\fields\values\ColorFieldValue;
@@ -36,14 +37,23 @@ use craft\web\assets\timepicker\TimepickerAsset;
 use yii\db\Schema;
 use yii\validators\EmailValidator;
 
+use DateTime;
 use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 
 use GraphQL\Type\Definition\InputObjectType;
 use GraphQL\Type\Definition\Type;
 
 class Table extends Field
 {
+    // Constants
+    // =========================================================================
+
+    // Column types Craft's editable table renders without a raw `<textarea>`
+    private const CP_NON_TEXTAREA_COLUMN_TYPES = ['autosuggest', 'checkbox', 'color', 'date', 'email', 'heading', 'html', 'icon', 'lightswitch', 'select', 'template', 'time', 'url'];
+
+
     // Static Methods
     // =========================================================================
 
@@ -382,6 +392,36 @@ class Table extends Field
         $type = TableRowTypeGenerator::generateType($this);
 
         return Type::listOf($type);
+    }
+
+    /**
+     * Date and time cells store the clock time as written, but GraphQL's `DateTime` scalar has already moved them to
+     * the system time zone. Restore what was sent for each row, as Date fields do.
+     */
+    public function normalizeGqlMutationValue(mixed $value, mixed $sent): mixed
+    {
+        if (!is_array($value)) {
+            return $value;
+        }
+
+        // GraphQL accepts a single row for a list of rows.
+        $sent = is_array($sent) ? (array_is_list($sent) ? $sent : [$sent]) : [];
+
+        foreach ($value as $index => $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+
+            foreach ($this->columns as $col) {
+                $handle = $col['handle'] ?? null;
+
+                if ($handle && in_array($col['type'], ['date', 'time'], true) && ($row[$handle] ?? null) instanceof DateTimeInterface) {
+                    $value[$index][$handle] = Date::gqlMutationWallClock($row[$handle], $sent[$index][$handle] ?? null)->format('Y-m-d H:i:s');
+                }
+            }
+        }
+
+        return $value;
     }
 
     public function getContentGqlMutationArgumentType(): Type|array
@@ -843,7 +883,8 @@ class Table extends Field
             return SlotTag::make('button')
                 ->core([
                     'type' => 'button',
-                    'text' => $this->addRowLabel,
+                    // `text` is output as HTML, so builder-authored text is purified first.
+                    'text' => StringHelper::cleanString((string)$this->addRowLabel),
                     'disabled' => $isStatic,
                     'data-formie-add-button' => true,
                     'data-formie-table-add' => $this->handle,
@@ -1043,7 +1084,7 @@ class Table extends Field
                 if (isset($row[$colId])) {
                     $hasErrors = $checkForErrors && !$this->_validateCellValue($col['type'], $row[$colId]);
                     $row[$colId] = [
-                        'value' => $row[$colId],
+                        'value' => $this->_getCpTextareaSafeValue($col['type'] ?? null, $this->_getCpDateTimeCellValue($col['type'] ?? null, $row[$colId])),
                         'hasErrors' => $hasErrors,
                     ];
                 }
@@ -1134,7 +1175,8 @@ class Table extends Field
                 $cellValue = $row[$colId] ?? $row[$col['handle'] ?? ''] ?? null;
                 $cellValue = $this->_normalizeCellValueAsString($col['type'], $cellValue);
 
-                $rowValues .= Html::tag('td', $cellValue);
+                // Cells are plain text, so encode them, as email notifications do
+                $rowValues .= Html::tag('td', Html::encode(ScalarValueCoercer::toScalarString($cellValue)));
             }
 
             $bodyValues .= Html::tag('tr', $rowValues);
@@ -1143,7 +1185,9 @@ class Table extends Field
         $tbody = Html::tag('tbody', $bodyValues);
 
         foreach ($this->columns as $colId => $col) {
-            $headValues .= Html::tag('th', $col['heading']);
+            // Headings can contain HTML, so purify them. Headings without tags skip the purifier.
+            $heading = (string)($col['heading'] ?? '');
+            $headValues .= Html::tag('th', str_contains($heading, '<') ? StringHelper::cleanString($heading) : $heading);
         }
 
         $thead = Html::tag('thead', Html::tag('tr', $headValues));
@@ -1192,12 +1236,15 @@ class Table extends Field
 
         $defaults = $this->defaults ?? [];
 
+        $fromDefaults = false;
+
         if (is_string($value) && !empty($value)) {
             $value = Json::decodeIfJson($value);
         } elseif ($value === null) {
             // Defaults initialize new submissions; they must not refill a
             // cleared table when an existing submission is loaded again.
-            $value = $this->isFresh($element) ? $defaults : [];
+            $fromDefaults = $this->isFresh($element);
+            $value = $fromDefaults ? $defaults : [];
         }
 
         if (!is_array($value)) {
@@ -1237,7 +1284,7 @@ class Table extends Field
                     $cellValue = null;
                 }
 
-                $cellValue = $this->_normalizeCellValue($col['type'], $cellValue, $fromRequest);
+                $cellValue = $this->_normalizeCellValue($col['type'], $cellValue, $fromRequest, $fromDefaults);
                 $row[$colId] = $cellValue;
 
                 if (!empty($col['handle'])) {
@@ -1315,9 +1362,14 @@ class Table extends Field
         return $value;
     }
 
-    private function _normalizeCellValue(string $type, mixed $value, bool $fromRequest): mixed
+    private function _normalizeCellValue(string $type, mixed $value, bool $fromRequest, bool $fromDefaults = false): mixed
     {
         switch ($type) {
+            case 'checkbox':
+                // A form post sends "1" for a checked box and nothing otherwise. Client-rendered forms and the API
+                // can send booleans, which are stored the same way so every submission reads alike.
+                return in_array($value, [true, 1, '1', 'on', 'true'], true) ? '1' : null;
+
             case 'color':
                 if ($value instanceof ColorFieldValue) {
                     return $value;
@@ -1352,17 +1404,63 @@ class Table extends Field
             case 'date':
             case 'time':
                 if ($value instanceof DateTimeInterface) {
-                    return DateTimeImmutable::createFromInterface($value);
+                    return $this->_normalizeCellDateTime($type, $value, $fromDefaults);
+                }
+
+                // A time on its own, as a time input posts it, would be read on today's date in the system time zone,
+                // where a daylight-saving gap can move it. Read it in UTC like the rest of the cell's value.
+                if (is_string($value) && preg_match('/^\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AaPp][Mm])?$/', trim($value))) {
+                    $value = gmdate('Y-m-d') . ' ' . trim($value);
                 }
 
                 $parsed = DateTimeHelper::toDateTime($value, false, false);
 
                 if ($parsed) {
-                    return DateTimeImmutable::createFromInterface($parsed);
+                    return $this->_normalizeCellDateTime($type, $parsed, $fromDefaults);
                 }
 
                 // An unanswered date or time posts as `['date' => '']`, which isn't a value.
                 return is_array($value) ? null : $value;
+        }
+
+        return $value;
+    }
+
+    private function _normalizeCellDateTime(string $type, DateTimeInterface $value, bool $fromDefaults = false): DateTimeImmutable
+    {
+        $value = DateTimeImmutable::createFromInterface($value);
+        $utc = new DateTimeZone('UTC');
+
+        // Date and time defaults are saved as ISO 8601 in the system time zone. Craft parses a date-only default as
+        // midnight UTC, so a date default keeps that moment, while a time default was entered in the system time zone,
+        // so it keeps its clock time.
+        if ($fromDefaults && $type === 'date' && preg_match('/^[+-]\d{2}:\d{2}$/', $value->getTimezone()->getName())) {
+            return $value->setTimezone($utc);
+        }
+
+        // Cells hold the date and time as entered, read in UTC like a posted answer. A value with an offset or in a
+        // named time zone, such as a `DateTime` from PHP, keeps its clock time. ICU also can't format a bare offset.
+        if ($value->getTimezone()->getName() !== 'UTC') {
+            return new DateTimeImmutable($value->format('Y-m-d H:i:s'), $utc);
+        }
+
+        return $value;
+    }
+
+    private function _getCpDateTimeCellValue(?string $type, mixed $value): mixed
+    {
+        // Craft's date and time inputs show their value in the system time zone and post it back with that zone. Hand
+        // them the cell's clock time in that zone, so they show it as entered and a save keeps it.
+        if (in_array($type, ['date', 'time'], true) && $value instanceof DateTimeInterface) {
+            $zone = new DateTimeZone(Craft::$app->getTimeZone());
+            $cell = new DateTime($value->format('Y-m-d H:i:s'), $zone);
+
+            // A time cell only shows its time. Move one that falls in a daylight-saving gap to the next day, so it shows as entered.
+            if ($type === 'time' && $cell->format('H:i:s') !== $value->format('H:i:s')) {
+                $cell = new DateTime(DateTimeImmutable::createFromInterface($value)->modify('+1 day')->format('Y-m-d H:i:s'), $zone);
+            }
+
+            return $cell;
         }
 
         return $value;
@@ -1393,5 +1491,16 @@ class Table extends Field
         }
 
         return $classes;
+    }
+
+    private function _getCpTextareaSafeValue(?string $type, mixed $value): mixed
+    {
+        // Craft's editable table puts text-like cells inside a raw `<textarea>`, with submitted values. The browser only
+        // leaves a textarea at its closing tag, so encode that sequence. It decodes back, so the edited value is unchanged.
+        if (!is_string($value) || in_array($type, self::CP_NON_TEXTAREA_COLUMN_TYPES, true)) {
+            return $value;
+        }
+
+        return preg_replace('/<(\/textarea)/i', '&lt;$1', $value);
     }
 }

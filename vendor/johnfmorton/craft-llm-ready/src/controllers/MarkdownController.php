@@ -85,7 +85,7 @@ class MarkdownController extends Controller
                 null,
                 'llmstxt',
                 $plugin->analyticsService->identifyBot(Craft::$app->getRequest()),
-                Craft::$app->getRequest()->getPathInfo(),
+                'llms.txt',
             );
         }
 
@@ -105,7 +105,16 @@ class MarkdownController extends Controller
 
         $site = Craft::$app->getSites()->getCurrentSite();
 
-        return $this->redirect($site->getBaseUrl() . 'llms.txt', 301);
+        // Relative, so the target never carries a host taken from the request.
+        // Set directly: Yii's redirect() would make it absolute again, using
+        // the request's host.
+        $basePath = rtrim((string) parse_url((string) $site->getBaseUrl(), PHP_URL_PATH), '/');
+
+        $response = Craft::$app->getResponse();
+        $response->setStatusCode(301);
+        $response->getHeaders()->set('Location', $basePath . '/llms.txt');
+
+        return $response;
     }
 
     /**
@@ -117,23 +126,12 @@ class MarkdownController extends Controller
         $settings = $plugin->getSettings();
         $markdownService = $plugin->markdownService;
 
-        // Check if section is enabled
-        if (!$markdownService->isSectionEnabled($entry->sectionId, $site->id)) {
-            throw HttpErrors::notFound();
-        }
-
-        $isPreview = Craft::$app->getRequest()->getIsPreview();
-
-        // Only serve live entries with URLs (allow drafts during live preview)
-        if (!$isPreview && ($entry->status !== Entry::STATUS_LIVE || !$entry->getUrl())) {
-            throw HttpErrors::notFound();
-        }
-
-        // An SEO plugin marking the entry noindex, or an EVENT_INCLUDE_ENTRY
-        // handler excluding it, means "don't surface this URL" — so the .md
-        // representation 404s too. Previewing is exempt, so authors can still
-        // check their Markdown from the control panel.
-        if (!$isPreview && !$markdownService->isEntryIncluded($entry, $site)) {
+        // A disabled section, a non-live entry, or one that is noindex or
+        // excluded by an EVENT_INCLUDE_ENTRY handler 404s. A control panel
+        // preview of this entry skips all but the section check, so authors
+        // can still check their Markdown.
+        $isPreview = $markdownService->isPreviewOf($entry);
+        if (!$markdownService->canServeEntry($entry, $site, $isPreview)) {
             throw HttpErrors::notFound();
         }
 
@@ -147,6 +145,12 @@ class MarkdownController extends Controller
             $response->getHeaders()->set('X-Robots-Tag', 'noindex');
         }
 
+        // A logged-in or preview render is this visitor's alone; keep it out
+        // of shared caches in front of the site.
+        if (!$markdownService->isSharedRender($entry)) {
+            $response->getHeaders()->set('Cache-Control', 'private, no-store');
+        }
+
         // Add alternate link header pointing to the HTML version
         $response->getHeaders()->set('Link', "<{$entry->getUrl()}>; rel=\"canonical\"");
 
@@ -158,7 +162,7 @@ class MarkdownController extends Controller
                 $entry->getCanonicalId(),
                 'entry',
                 $plugin->analyticsService->identifyBot(Craft::$app->getRequest()),
-                Craft::$app->getRequest()->getPathInfo(),
+                (string) $entry->uri,
             );
         }
 
@@ -199,7 +203,7 @@ class MarkdownController extends Controller
                 null,
                 'listing',
                 $plugin->analyticsService->identifyBot(Craft::$app->getRequest()),
-                Craft::$app->getRequest()->getPathInfo(),
+                (string) $markdownService->getListingBaseUri($section, $site),
             );
         }
 

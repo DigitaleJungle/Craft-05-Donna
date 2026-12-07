@@ -38,7 +38,7 @@ Whether the setting is safe for *your* site depends on whether a shared cache si
 2. **Page caches running inside Craft (automatic).** An in-Craft page cache never sees the response's cache headers, so its configuration is read directly instead. If Blitz is installed with caching on, the check reports it — as a warning when `cacheNonHtmlResponses` is enabled (the documented Blitz setting that removes the incidental protection around non-HTML responses), or as an informational note otherwise.
 3. **Active probe (behind a button).** **Run cache probe** requests a URL twice and inspects the second response for cache-hit evidence (`Age`, `X-Cache: HIT`, `CF-Cache-Status: HIT`). A hit is the one result that constitutes proof. Azure Front Door's `X-Cache` values are read for what they mean: `TCP_HIT` is a hit, `TCP_MISS` means the route caches but missed this time, and `CONFIG_NOCACHE` means caching is switched off on the route serving that URL — Front Door is in the path, but not storing HTML. The probe always sends a browser User-Agent, never a bot one — a bot-UA probe would push the very Markdown response this feature exists to keep out of shared caches into them.
 
-The first two tiers can only see the environment they run in — which matters, because this setting is usually decided from a local copy of the site, where the local URL says nothing about production. The probe is how you cross that gap: it defaults to the current site's URL, but **point it at your production URL and it reads the live edge from wherever you are**, since all of its evidence comes from the probed server's response headers. Even without a cache hit, a `CF-Cache-Status`, `Server: cloudflare` or `Via` on the response proves a proxy fronts that site. The probe also spots page-cache evidence the passive tiers can't see remotely: Blitz announces itself in the probed site's `X-Powered-By` header, an `X-Page-Cache` header reveals an nginx-style page cache, and a `Cache-Control: s-maxage` directive means the site is built to have a shared cache storing its HTML.
+The first two tiers can only see the environment they run in — which matters, because this setting is usually decided from a local copy of the site, where the local URL says nothing about production. The probe is how you cross that gap: it defaults to the current site's URL, but **point it at your production URL and it reads the live edge from wherever you are**, since all of its evidence comes from the probed server's response headers. The probe requests only this install's own site URLs or public hosts: an address on a private, loopback, link-local or reserved range is refused, including after a redirect, so it can't be used to reach other services on the server's network. If outbound requests go through a proxy (Craft's `httpProxy` setting), the probe can't see which address the proxy reached, so it can request only this install's own URLs. Even without a cache hit, a `CF-Cache-Status`, `Server: cloudflare` or `Via` on the response proves a proxy fronts that site. The probe also spots page-cache evidence the passive tiers can't see remotely: Blitz announces itself in the probed site's `X-Powered-By` header, an `X-Page-Cache` header reveals an nginx-style page cache, and a `Cache-Control: s-maxage` directive means the site is built to have a shared cache storing its HTML.
 
 Results are stored per `CRAFT_ENVIRONMENT` (in the database, never project config — this is environment-specific state that must not sync), so the settings page in dev also shows what the last passive check found in production, and vice versa. On production, where `allowAdminChanges` is typically off and plugin settings are hidden, open the utility instead: viewing it is what records that environment's result.
 
@@ -101,7 +101,9 @@ When no dedicated LLM template is configured for a section, LLM Ready renders th
 4. Converts the remaining HTML to Markdown using the [league/html-to-markdown](https://github.com/thephpleague/html-to-markdown) library, and decodes the HTML entities it leaves in text (`&amp;`, `&quot;`). `&lt;` and `&gt;` stay encoded, so literal text such as `&lt;div&gt;` doesn't become a tag, and code is left as written.
 5. Prepends YAML front matter with entry metadata.
 
-If the template fails to render (e.g., a missing template or a Twig error), LLM Ready falls back to extracting content directly from common entry field handles (`body`, `content`, `text`, `description`, `summary`).
+If the template fails to render (e.g., a missing template or a Twig error), LLM Ready falls back to extracting content directly from common entry field handles (`body`, `content`, `text`, `description`, `summary`). That fallback isn't cached, so the template is tried again on the next request.
+
+A template that answers the request itself is not a render failure. If it refuses the visitor or sends them elsewhere (`{% exit 403 %}`, `{% exit 404 %}`, `{% requirePermission %}`, `{% requireLogin %}` or `{% redirect %}`), the `.md` URL and content negotiation give the same response, so the Markdown copy is no more open than the page.
 
 ### Choosing which elements are removed
 
@@ -705,11 +707,13 @@ Access to the analytics data is gated behind two user permissions under **LLM Re
 - **View the analytics dashboard** — required to open the dashboard, its JSON data endpoint, and the dashboard widget.
 - **Purge analytics data** (nested under the above) — required to manually purge analytics records.
 
+Analytics are per site, so both also follow site permissions: the dashboard, the widget and a manual purge cover only the sites the user can edit. The widget shows the current site if the user can edit it, otherwise their first editable site. The `llm-ready/analytics/purge` console command purges every site.
+
 Admins have both by default. Non-admin users have no access until granted.
 
 ### Dashboard widget
 
-A compact **LLM Ready Analytics** widget is available from the Craft CP dashboard's **+ Add widget** menu. It shows the last 30 days of activity for the current site — total requests, top bot, top page — with a click-through to the full dashboard. The widget only appears in the picker when analytics are enabled and the current user has the **View the analytics dashboard** permission.
+A compact **LLM Ready Analytics** widget is available from the Craft CP dashboard's **+ Add widget** menu. It shows the last 30 days of activity for the current site (or, if the user can't edit it, their first editable site) — total requests, top bot, top page — with a click-through to the full dashboard. The widget only appears in the picker when analytics are enabled and the current user has the **View the analytics dashboard** permission.
 
 ### Filtering by bot or request type
 
@@ -732,6 +736,8 @@ The analytics dashboard groups requests into four types:
 | **listing** | A request for a section's listing page via the `.md` suffix (e.g., `/blog.md`), which returns a Markdown list of all entries in that section. |
 | **llmstxt** | A request for the `/llms.txt` site index file. |
 | **negotiated** | A request for a normal URL where the client sent an `Accept: text/markdown` HTTP header, and the plugin responded with Markdown instead of HTML. Some AI tools use this approach rather than appending `.md` to URLs. |
+
+The path shown for each request is the one that was served, not the URL as the client wrote it: the entry's URI, the section's listing URI, or `llms.txt`. Requests that reach the same content by different URLs (with or without `.md`, through `index.php`, or with a query string) are counted together.
 
 ### What `direct` means
 
@@ -757,13 +763,19 @@ Markdown output is cached using Craft's cache component (Redis, database, or fil
 
 The cache TTL is configurable in the plugin settings. Set to `0` to disable caching entirely.
 
+Only guest renders of live entries are cached. A logged-in visitor's render can include what their template shows only to them (anything inside `{% if currentUser %}`), and a preview shows unpublished content, so those are rendered on every request, never stored, and sent with `Cache-Control: private, no-store`. Logged-in requests for `.md` URLs are usually a small share of traffic, but they do cost a full render each time.
+
+Nothing is cached on a site whose base URL comes from Craft's `@web` alias while Craft sets `@web` from each request's Host header (no `@web` alias in `config/general.php`). There, every absolute URL in the Markdown, `/llms.txt` and listing pages depends on that header, so a copy built for one request with a forged Host would be served to everyone. Instead, each request builds what it serves, and the plugin settings page shows a warning. To turn caching back on, give the site an absolute base URL (or an environment variable holding one, such as `$PRIMARY_SITE_URL`), or set `@web` explicitly. Setting Craft's `trustedHosts` and having your web server reject unknown hosts is good practice either way.
+
 ### How /llms.txt and listing pages are cached
 
 `/llms.txt` and the section listing pages (`/blog.md`) are index files: each lists many entries, and with SEOmatic every listed entry needs its meta resolved. On a large site, building one can take longer than a gateway or load balancer will wait, so requests don't build them when a copy exists:
 
 - The last built copy is served for as long as it exists. Once it is older than **Cache TTL**, or the content it lists has changed since it was built, the request still gets that copy straight away and a **Regenerating llms.txt and listing pages** queue job builds its replacement. A burst of saves queues one job, not one per save.
 - What counts as a change: saving or deleting an entry makes `/llms.txt` and that entry's section listing out of date; saving a global set makes `/llms.txt` out of date, since its Site Title and Site Description can read one. Drafts and revisions don't count.
-- An entry that stops being live — disabled, expired, or deleted — is removed from the stored copies at once, not at the rebuild, so a pulled entry's title and description aren't left listed while the queue catches up.
+- An entry that stops being live — disabled, expired, or deleted — is removed from the stored copies at once, not at the rebuild, so a pulled entry's title and description aren't left listed while the queue catches up. An expiry date passing fires no event, so each stored copy also records when the entries it lists expire. From that moment, requests leave the entry's line out and the copy counts as stale, so the rebuild follows. Deleting a section or an entry type removes its entries without the usual per-entry events, so the stored copies it affects are deleted and rebuilt on the next request: every site's `/llms.txt`, plus that section's listing pages, or every listing page for an entry type. **Delete for site** removes an entry's line from that site's copies straight away, too.
+- These updates happen once the change's database transaction has committed, so a rebuild running at the same moment can't store a copy read from before the change.
+- Disabling or enabling LLM Ready in **Settings > Plugins** (or with `craft plugin/disable` and `plugin/enable`) deletes the stored copies, since nothing tracks content changes while it's disabled. Enabling it through a project config apply doesn't, so a deploy that does that should run `llm-ready/indexes/regenerate`.
 - A copy that has been served stale for ten minutes without being replaced — the queue isn't running, or the job couldn't be pushed — stops being served, and the next request rebuilds it as below.
 - With no copy at all — the first request after installing, deploying, or clearing data caches — one request builds it while any others wait up to five seconds for it, then get a `503` with `Retry-After: 30` rather than piling up behind the build.
 - The job rebuilds only copies that are out of date, and only listing pages that have been requested, so unused sections cost nothing.
@@ -795,6 +807,7 @@ LLM Ready respects Craft's content access rules:
 - **Draft and disabled entries** are never served as Markdown.
 - **Entries without URLs** are not available as Markdown (there's no URL to append `.md` to).
 - Only entries with a `live` status are served.
+- **Entries routed to a controller** are not available as Markdown. If a module's `Element::EVENT_SET_ROUTE` handler sends an entry's URL to a controller action (for example one that calls `requireLogin()`), or on Craft 6 the section's site settings route its entries to a Laravel controller or named route, that controller decides who sees the page, so LLM Ready leaves the entry out: its `.md` URL returns 404, content negotiation leaves the request to the controller, and the entry isn't listed in `/llms.txt`, listing pages or the Markdown alternate. This applies even when the section has an LLM template. Register the handler for console requests too (in `config/app.php`, not only `app.web.php`), because `/llms.txt` and listing pages are rebuilt in the queue.
 
 ## Multi-site support
 

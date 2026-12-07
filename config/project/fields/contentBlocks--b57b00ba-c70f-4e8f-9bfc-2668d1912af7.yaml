@@ -1,0 +1,31 @@
+columnSuffix: null
+handle: contentBlocks
+instructions: null
+name: Inhoudsblokken
+searchable: false
+settings:
+  createButtonLabel: null
+  defaultIndexViewMode: cards
+  defaultWidth: null
+  enableVersioning: false
+  entryTypes:
+    -
+      __assoc__:
+        -
+          - uid
+          - 08b41129-cc98-421e-bbdd-0cc65b6cd3c5 # Rich Text
+  gridSize: 6
+  includeTableView: false
+  maxEntries: null
+  minEntries: null
+  minWidth: null
+  pageSize: null
+  propagationKeyFormat: null
+  propagationMethod: all
+  showCardsInGrid: false
+  viewMode: cards
+tip: null
+translationKeyFormat: null
+translationMethod: site
+type: digitalejungle\crafteasylayout\fields\EasyLayoutGridField
+warning: null

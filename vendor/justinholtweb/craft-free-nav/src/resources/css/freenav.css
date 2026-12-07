@@ -198,6 +198,15 @@
     transform: translateX(0);
 }
 
+/* Room for the visibility condition builder's rule rows */
+#freenav-edit-panel {
+    width: min(600px, 100vw);
+}
+
+.freenav-edit-advanced .field + .field {
+    margin-top: 24px;
+}
+
 .freenav-add-panel-content,
 .freenav-edit-panel-content {
     padding: 24px;
@@ -262,4 +271,14 @@
 .freenav-site-select label {
     font-weight: 500;
     color: var(--medium-text-color);
+}
+
+.freenav-node-generator {
+    margin-left: 8px;
+    font-size: 11px;
+    color: var(--light-text-color, #606d7b);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 40%;
 }

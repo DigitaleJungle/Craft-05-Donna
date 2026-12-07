@@ -1,0 +1,58 @@
+columnSuffix: null
+handle: colorDefault
+instructions: null
+name: Achtergrondkleur
+searchable: false
+settings:
+  default: null
+  options:
+    -
+      __assoc__:
+        -
+          - label
+          - Wit
+        -
+          - color
+          - '#ffffff'
+        -
+          - class
+          - white-bg
+        -
+          - default
+          - true
+    -
+      __assoc__:
+        -
+          - label
+          - Grijs
+        -
+          - color
+          - '#e9eaea'
+        -
+          - class
+          - gray-bg
+        -
+          - default
+          - false
+    -
+      __assoc__:
+        -
+          - label
+          - Donker
+        -
+          - color
+          - '#242424'
+        -
+          - class
+          - black-bg
+        -
+          - default
+          - false
+  palette: null
+  setRandom: false
+  useConfigFile: false
+tip: null
+translationKeyFormat: null
+translationMethod: none
+type: percipiolondon\colourswatches\fields\ColourSwatches
+warning: null

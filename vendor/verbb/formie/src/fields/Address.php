@@ -27,6 +27,7 @@ use verbb\formie\fields\values\SingleOptionFieldValue;
 use verbb\formie\gql\types\AddressType;
 use verbb\formie\gql\types\input\AddressInputType;
 use verbb\formie\helpers\SchemaHelper;
+use verbb\formie\helpers\StringHelper;
 use verbb\formie\helpers\Table;
 use verbb\formie\helpers\ValidationHelper;
 use verbb\formie\integrations\addressproviders\Google;
@@ -319,6 +320,25 @@ class Address extends FixedParentField implements ReportSubfieldsInterface, Prev
         return $this->_onlyAutoComplete($value, $element) !== null;
     }
 
+    public function resolveCountryPath(mixed $value, string $path): mixed
+    {
+        // A Repeater's Row count gives a number rather than an address, which passes through as it does for Country.
+        if ($value !== null && !$value instanceof AddressFieldValue) {
+            return $value;
+        }
+
+        $country = $value?->getPathValue('country');
+
+        if ($path !== 'country.label' || $country === null || $country === '') {
+            return $country;
+        }
+
+        // Country labels depend on the sub-field's option settings, not on the stored value.
+        $countryField = $this->getFieldByHandle('country');
+
+        return $countryField instanceof AddressCountry ? $countryField->getLabelForValue($country) : $country;
+    }
+
     public function getAddressProviderIntegration(): ?IntegrationInterface
     {
         $autoComplete = $this->getFieldByHandle('autoComplete');
@@ -501,7 +521,7 @@ class Address extends FixedParentField implements ReportSubfieldsInterface, Prev
         $autoComplete = $this->_onlyAutoComplete($value, $element);
 
         if ($autoComplete !== null) {
-            return Template::raw(Html::tag('strong', $this->_autoCompleteLabel()) . ' ' . Html::encode($autoComplete) . Html::tag('br'));
+            return Template::raw(Html::tag('strong', StringHelper::cleanString($this->_autoCompleteLabel())) . ' ' . Html::encode($autoComplete) . Html::tag('br'));
         }
 
         return parent::defineValueForSummary($value, $element);
@@ -771,6 +791,8 @@ class Address extends FixedParentField implements ReportSubfieldsInterface, Prev
             FieldReferenceValue::selector('state', Craft::t('formie', 'State / Province')),
             FieldReferenceValue::selector('zip', Craft::t('formie', 'ZIP / Postal Code')),
             FieldReferenceValue::selector('country', Craft::t('formie', 'Country')),
+            FieldReferenceValue::selector('country.label', Craft::t('formie', 'Country (Label)'), supportsBrowser: false),
+            FieldReferenceValue::selector('country.value', Craft::t('formie', 'Country (Value)'), supportsBrowser: false),
         ];
     }
 

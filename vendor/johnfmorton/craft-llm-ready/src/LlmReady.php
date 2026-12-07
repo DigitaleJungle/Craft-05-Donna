@@ -13,13 +13,20 @@ use craft\elements\GlobalSet;
 use craft\errors\SiteNotFoundException;
 use craft\events\ConfigEvent;
 use craft\events\DeleteSiteEvent;
+use craft\events\ElementEvent;
+use craft\events\EntryTypeEvent;
 use craft\events\ModelEvent;
+use craft\events\PluginEvent;
 use craft\events\RegisterComponentTypesEvent;
 use craft\events\RegisterUrlRulesEvent;
 use craft\events\RegisterUserPermissionsEvent;
+use craft\events\SectionEvent;
 use craft\events\TemplateEvent;
 use craft\models\Site;
 use craft\services\Dashboard;
+use craft\services\Elements;
+use craft\services\Entries;
+use craft\services\Plugins;
 use craft\services\Sites;
 use craft\services\UserPermissions;
 use craft\services\Utilities;
@@ -62,7 +69,7 @@ class LlmReady extends Plugin
     public const PERMISSION_VIEW_ANALYTICS = 'llm-ready:viewAnalytics';
     public const PERMISSION_PURGE_ANALYTICS = 'llm-ready:purgeAnalytics';
 
-    public string $schemaVersion = '1.5.0';
+    public string $schemaVersion = '1.6.0';
     public bool $hasCpSettings = true;
     public bool $hasCpSection = true;
 
@@ -194,6 +201,15 @@ class LlmReady extends Plugin
             'settings' => $this->getSettings(),
             'sectionData' => $sectionData,
             'cacheCheck' => $this->cacheDetectionService->getCheckData(),
+            // Sites whose base URL comes from the request's Host header: their
+            // Markdown and index files are built on every request, uncached.
+            'hostDerivedSites' => array_values(array_map(
+                fn($site) => $site->getName(),
+                array_filter(
+                    Craft::$app->getSites()->getAllSites(),
+                    fn($site) => !$this->markdownService->hasFixedBaseUrl($site),
+                ),
+            )),
             'configOverrides' => $configOverrides,
             // Craft 6 keeps config files in config/craft/.
             'configFile' => self::isCraft6() ? 'config/craft/llm-ready.php' : 'config/llm-ready.php',
@@ -378,6 +394,14 @@ class LlmReady extends Plugin
             \yii\web\Application::class,
             \yii\web\Application::EVENT_BEFORE_ACTION,
             function(ActionEvent $event) {
+                // Craft renders its error page through an action too. When
+                // the entry's template answered with a 403 or 404, rendering
+                // it again for the error page would throw inside the error
+                // handler, so leave the error page alone.
+                if ($event->action->getUniqueId() === Craft::$app->getErrorHandler()->errorAction) {
+                    return;
+                }
+
                 $markdown = $this->negotiatedMarkdown();
                 if ($markdown === null) {
                     return;
@@ -425,6 +449,12 @@ class LlmReady extends Plugin
             return null;
         }
 
+        // While the system is offline, leave the request to Craft, which
+        // serves its offline response to anyone it wouldn't let see the site.
+        if (!$this->canAccessSite()) {
+            return null;
+        }
+
         // Check content negotiation and user-agent detection
         if (!$this->detectionService->shouldServeMarkdown($request)) {
             return null;
@@ -443,17 +473,10 @@ class LlmReady extends Plugin
             return null;
         }
 
-        if (!$this->markdownService->isSectionEnabled($element->sectionId, $site->id)) {
-            return null;
-        }
-
-        if ($element->status !== Entry::STATUS_LIVE || !$element->getUrl()) {
-            return null;
-        }
-
-        // A noindex or excluded entry falls through to the normal HTML
-        // response rather than being negotiated into Markdown.
-        if (!$this->markdownService->isEntryIncluded($element, $site)) {
+        // A disabled section, a non-live entry, or a noindex or excluded one
+        // falls through to the normal HTML response rather than being
+        // negotiated into Markdown.
+        if (!$this->markdownService->canServeEntry($element, $site)) {
             return null;
         }
 
@@ -483,7 +506,7 @@ class LlmReady extends Plugin
                 $element->getCanonicalId(),
                 'negotiated',
                 $this->analyticsService->identifyBot($request),
-                $request->getPathInfo() ?: '__home__',
+                $element->uri !== null && $element->uri !== '' ? $element->uri : '__home__',
             );
         }
 
@@ -496,6 +519,38 @@ class LlmReady extends Plugin
     public static function isCraft6(): bool
     {
         return class_exists('CraftCms\\Cms\\Cms');
+    }
+
+    /**
+     * Whether the current visitor may see the front end, by the same rules
+     * Craft applies to site controllers: the system is live, the request has
+     * a valid site token, or the user may access the site while it's offline.
+     *
+     * On Craft 6 the system is offline while Laravel is in maintenance mode
+     * (the adapter's `getIsLive()` is deprecated). Craft's middleware already
+     * keeps out visitors it wouldn't let see the site, but this doesn't rely
+     * on running after it: while maintenance mode is on, nobody gets Markdown.
+     * A user Craft lets in then sees the HTML page instead.
+     */
+    private function canAccessSite(): bool
+    {
+        if (self::isCraft6()) {
+            // Laravel's app() helper: Craft 5 doesn't have it, hence the call by name.
+            return !\call_user_func('app')->isDownForMaintenance();
+        }
+
+        if (Craft::$app->getIsLive()) {
+            return true;
+        }
+
+        $request = Craft::$app->getRequest();
+        if ($request instanceof \craft\web\Request && $request->hasValidSiteToken()) {
+            return true;
+        }
+
+        $user = Craft::$app->getUser();
+
+        return !$user->getIsGuest() && $user->checkPermission('accessSiteWhenSystemIsOff');
     }
 
     /**
@@ -568,6 +623,12 @@ class LlmReady extends Plugin
                     return;
                 }
 
+                // Nothing is served as Markdown to a visitor who can't see
+                // the site while it's offline, so there's nothing to advertise.
+                if (!$this->canAccessSite()) {
+                    return;
+                }
+
                 // Find the matched element
                 $path = $request->getPathInfo();
                 $site = Craft::$app->getSites()->getCurrentSite();
@@ -577,19 +638,18 @@ class LlmReady extends Plugin
                     return;
                 }
 
-                // Check if section is enabled
-                if (!$this->markdownService->isSectionEnabled($element->sectionId, $site->id)) {
+                // Advertise a Markdown alternate only where one is served: the
+                // same check as the .md route, so a non-live, noindex or
+                // excluded entry gets none. This handler also runs while
+                // Craft renders its error and offline templates, where the
+                // path can belong to an entry that isn't being shown.
+                $isPreview = $this->markdownService->isPreviewOf($element);
+                if (!$this->markdownService->canServeEntry($element, $site, $isPreview)) {
                     return;
                 }
 
                 $url = $element->getUrl();
                 if (!$url) {
-                    return;
-                }
-
-                // Don't advertise a Markdown alternate for a noindex or
-                // excluded entry — its .md URL 404s.
-                if (!$this->markdownService->isEntryIncluded($element, $site)) {
                     return;
                 }
 
@@ -602,9 +662,25 @@ class LlmReady extends Plugin
                     return;
                 }
 
-                $alternateUrl = $isHome
-                    ? rtrim($url, '/') . '/llms.txt'
-                    : rtrim($url, '/') . '.md';
+                // A preview URL carries its token in the query string, so the
+                // suffix goes on the path and the query follows it.
+                [$urlPath, $urlQuery] = array_pad(explode('?', $url, 2), 2, null);
+                $alternateUrl = ($isHome
+                    ? rtrim($urlPath, '/') . '/llms.txt'
+                    : rtrim($urlPath, '/') . '.md')
+                    . ($urlQuery !== null ? '?' . $urlQuery : '');
+
+                // The `.md` URL only serves a preview with its token. Craft 5
+                // keeps the token in a preview's URLs; Craft 6 doesn't.
+                if ($isPreview) {
+                    $tokenParam = Craft::$app->getConfig()->getGeneral()->tokenParam;
+                    $token = $request->getToken();
+                    parse_str((string) $urlQuery, $queryParams);
+                    if ($token !== null && !isset($queryParams[$tokenParam])) {
+                        $alternateUrl .= ($urlQuery !== null ? '&' : '?')
+                            . http_build_query([$tokenParam => $token]);
+                    }
+                }
 
                 if ($settings->autoInjectDiscoveryTag) {
                     Craft::$app->getView()->registerLinkTag([
@@ -775,23 +851,93 @@ class LlmReady extends Plugin
      */
     private function registerCacheInvalidation(): void
     {
+        // These events fire inside the change's database transaction. The
+        // work waits for it to end: run earlier, a rebuild in another
+        // request could read the data from before the change and store it
+        // after the change was applied to the copies, and the build locks
+        // the work takes would stay held until the commit (Craft releases a
+        // lock taken inside a transaction only when it ends), so requests
+        // needing a cold build would wait on the transaction. Outside a
+        // transaction the work runs at once. On Craft 5 it also runs after a
+        // rollback, which at worst rebuilds a copy that didn't need it.
+        //
+        // Craft 6 saves inside Laravel transactions, which the Yii2
+        // adapter's onAfterTransaction() never sees end, so the work would
+        // never run; Laravel's own afterCommit() hook is used there instead.
+        $afterTransaction = function(callable $work): void {
+            if (self::isCraft6()) {
+                \call_user_func('app', 'db')->afterCommit($work);
+
+                return;
+            }
+
+            Craft::$app->getDb()->onAfterTransaction($work);
+        };
+
         Event::on(
             Entry::class,
             Element::EVENT_AFTER_SAVE,
-            function(ModelEvent $event) {
+            function(ModelEvent $event) use ($afterTransaction) {
                 /** @var Entry $entry */
                 $entry = $event->sender;
-                $this->markdownService->invalidateEntryCache($entry);
+                $afterTransaction(fn() => $this->markdownService->invalidateEntryCache($entry));
             },
         );
 
         Event::on(
             Entry::class,
             Element::EVENT_AFTER_DELETE,
-            function(Event $event) {
+            function(Event $event) use ($afterTransaction) {
                 /** @var Entry $entry */
                 $entry = $event->sender;
-                $this->markdownService->invalidateEntryCache($entry, true);
+                $afterTransaction(fn() => $this->markdownService->invalidateEntryCache($entry, true));
+            },
+        );
+
+        // Deleting a section or entry type trashes its entries in bulk,
+        // without the per-entry events above, so their lines would stay in
+        // the stored copies until the TTL. Drop the copies instead: a
+        // rebuild is simpler than finding every trashed entry's line. An
+        // entry type can belong to any section, so it drops every copy.
+        Event::on(
+            Entries::class,
+            Entries::EVENT_AFTER_DELETE_SECTION,
+            function(SectionEvent $event) use ($afterTransaction) {
+                $section = $event->section;
+                $afterTransaction(fn() => $this->indexCacheService->dropCopies($section));
+            },
+        );
+
+        Event::on(
+            Entries::class,
+            Entries::EVENT_AFTER_DELETE_ENTRY_TYPE,
+            function(EntryTypeEvent $event) use ($afterTransaction) {
+                $afterTransaction(fn() => $this->indexCacheService->dropCopies(null, true));
+            },
+        );
+
+        // "Delete for site" removes the entry's row for that site before
+        // resaving it on the others, so the after-save handler above can't
+        // find it on the site it left. Capture it while it's still there,
+        // and strip its line once the delete has happened.
+        Event::on(
+            Elements::class,
+            Elements::EVENT_BEFORE_DELETE_FOR_SITE,
+            function(ElementEvent $event) {
+                if ($event->element instanceof Entry) {
+                    $this->indexCacheService->captureEntryForSite($event->element);
+                }
+            },
+        );
+
+        Event::on(
+            Elements::class,
+            Elements::EVENT_AFTER_DELETE_FOR_SITE,
+            function(ElementEvent $event) use ($afterTransaction) {
+                $entry = $event->element;
+                if ($entry instanceof Entry) {
+                    $afterTransaction(fn() => $this->indexCacheService->removeCapturedEntry($entry));
+                }
             },
         );
 
@@ -801,9 +947,27 @@ class LlmReady extends Plugin
         Event::on(
             GlobalSet::class,
             Element::EVENT_AFTER_SAVE,
-            function(ModelEvent $event) {
-                $this->llmsTxtService->invalidateCache();
+            function(ModelEvent $event) use ($afterTransaction) {
+                $afterTransaction(fn() => $this->llmsTxtService->invalidateCache());
             },
         );
+
+        // While the plugin is disabled in Craft its listeners don't run, so
+        // the stored copies miss every change made meanwhile. Drop them on
+        // the way out and again on the way back in (the second covers a
+        // plugin disabled before this version). Enabling it through a
+        // project config apply fires neither event; a deploy script can run
+        // `craft llm-ready/indexes/regenerate`.
+        foreach ([Plugins::EVENT_AFTER_DISABLE_PLUGIN, Plugins::EVENT_AFTER_ENABLE_PLUGIN] as $pluginEvent) {
+            Event::on(
+                Plugins::class,
+                $pluginEvent,
+                function(PluginEvent $event) use ($afterTransaction) {
+                    if ($event->plugin->getHandle() === $this->getHandle()) {
+                        $afterTransaction(fn() => $this->indexCacheService->dropCopies(null, true));
+                    }
+                },
+            );
+        }
     }
 }

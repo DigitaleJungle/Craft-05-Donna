@@ -215,23 +215,6 @@ return array (
     'developerEmail' => 's.friedrich@iwf.ch',
     'documentationUrl' => 'https://github.com/iwf-web/craft-cp-element-counter',
   ),
-  'craftcms/ckeditor' => 
-  array (
-    'class' => 'craft\\ckeditor\\Plugin',
-    'basePath' => $vendorDir . '/craftcms/ckeditor/src',
-    'handle' => 'ckeditor',
-    'aliases' => 
-    array (
-      '@craft/ckeditor' => $vendorDir . '/craftcms/ckeditor/src',
-    ),
-    'name' => 'CKEditor',
-    'version' => '5.9.0',
-    'description' => 'Edit rich text content in Craft CMS using CKEditor.',
-    'developer' => 'Pixel & Tonic',
-    'developerUrl' => 'https://pixelandtonic.com/',
-    'developerEmail' => 'support@craftcms.com',
-    'documentationUrl' => 'https://github.com/craftcms/ckeditor/blob/5.x/README.md',
-  ),
   'webdna/qrcode' => 
   array (
     'class' => 'webdna\\qrcode\\QRCode',
@@ -251,24 +234,6 @@ return array (
     'hasCpSettings' => false,
     'hasCpSection' => false,
   ),
-  'verbb/cp-nav' => 
-  array (
-    'class' => 'verbb\\cpnav\\CpNav',
-    'basePath' => $vendorDir . '/verbb/cp-nav/src',
-    'handle' => 'cp-nav',
-    'aliases' => 
-    array (
-      '@verbb/cpnav' => $vendorDir . '/verbb/cp-nav/src',
-    ),
-    'name' => 'Control Panel Nav',
-    'version' => '6.0.5',
-    'description' => 'A Craft CMS plugin for managing control panel navigation by user group.',
-    'developer' => 'Verbb',
-    'developerUrl' => 'https://verbb.io',
-    'developerEmail' => 'support@verbb.io',
-    'documentationUrl' => 'https://github.com/verbb/cp-nav',
-    'changelogUrl' => 'https://raw.githubusercontent.com/verbb/cp-nav/craft-5/CHANGELOG.md',
-  ),
   'verbb/expanded-singles' => 
   array (
     'class' => 'verbb\\expandedsingles\\ExpandedSingles',
@@ -287,6 +252,39 @@ return array (
     'documentationUrl' => 'https://github.com/verbb/expanded-singles',
     'changelogUrl' => 'https://raw.githubusercontent.com/verbb/expanded-singles/craft-5/CHANGELOG.md',
   ),
+  'johnfmorton/craft-llm-ready' => 
+  array (
+    'class' => 'johnfmorton\\llmready\\LlmReady',
+    'basePath' => $vendorDir . '/johnfmorton/craft-llm-ready/src',
+    'handle' => 'llm-ready',
+    'aliases' => 
+    array (
+      '@johnfmorton/llmready' => $vendorDir . '/johnfmorton/craft-llm-ready/src',
+    ),
+    'name' => 'LLM Ready',
+    'version' => '1.16.3',
+    'description' => 'Serve Markdown versions of your Craft CMS pages to AI crawlers and LLMs via .md URLs, content negotiation, and user-agent detection.',
+    'developer' => 'John F Morton',
+    'developerUrl' => 'https://johnfmorton.com/',
+    'documentationUrl' => 'https://github.com/johnfmorton/craft-llm-ready',
+  ),
+  'craftcms/ckeditor' => 
+  array (
+    'class' => 'craft\\ckeditor\\Plugin',
+    'basePath' => $vendorDir . '/craftcms/ckeditor/src',
+    'handle' => 'ckeditor',
+    'aliases' => 
+    array (
+      '@craft/ckeditor' => $vendorDir . '/craftcms/ckeditor/src',
+    ),
+    'name' => 'CKEditor',
+    'version' => '5.11.0',
+    'description' => 'Edit rich text content in Craft CMS using CKEditor.',
+    'developer' => 'Pixel & Tonic',
+    'developerUrl' => 'https://pixelandtonic.com/',
+    'developerEmail' => 'support@craftcms.com',
+    'documentationUrl' => 'https://github.com/craftcms/ckeditor/blob/5.x/README.md',
+  ),
   'verbb/buttonbox' => 
   array (
     'class' => 'verbb\\buttonbox\\ButtonBox',
@@ -297,13 +295,31 @@ return array (
       '@verbb/buttonbox' => $vendorDir . '/verbb/buttonbox/src',
     ),
     'name' => 'Button Box',
-    'version' => '5.1.0',
+    'version' => '5.1.2',
     'description' => 'Visual choice, position, width, rating and editor action fields for Craft CMS.',
     'developer' => 'Verbb',
     'developerUrl' => 'https://verbb.io',
     'developerEmail' => 'support@verbb.io',
     'documentationUrl' => 'https://github.com/verbb/buttonbox',
     'changelogUrl' => 'https://raw.githubusercontent.com/verbb/buttonbox/craft-5/CHANGELOG.md',
+  ),
+  'verbb/cp-nav' => 
+  array (
+    'class' => 'verbb\\cpnav\\CpNav',
+    'basePath' => $vendorDir . '/verbb/cp-nav/src',
+    'handle' => 'cp-nav',
+    'aliases' => 
+    array (
+      '@verbb/cpnav' => $vendorDir . '/verbb/cp-nav/src',
+    ),
+    'name' => 'Control Panel Nav',
+    'version' => '6.0.6',
+    'description' => 'A Craft CMS plugin for managing control panel navigation by user group.',
+    'developer' => 'Verbb',
+    'developerUrl' => 'https://verbb.io',
+    'developerEmail' => 'support@verbb.io',
+    'documentationUrl' => 'https://github.com/verbb/cp-nav',
+    'changelogUrl' => 'https://raw.githubusercontent.com/verbb/cp-nav/craft-5/CHANGELOG.md',
   ),
   'verbb/formie' => 
   array (
@@ -315,7 +331,7 @@ return array (
       '@verbb/formie' => $vendorDir . '/verbb/formie/src',
     ),
     'name' => 'Formie',
-    'version' => '4.0.10',
+    'version' => '4.4.0',
     'description' => 'The most user-friendly forms plugin for Craft.',
     'developer' => 'Verbb',
     'developerUrl' => 'https://verbb.io',
@@ -333,26 +349,27 @@ return array (
       '@justinholt/freenav' => $vendorDir . '/justinholtweb/craft-free-nav/src',
     ),
     'name' => 'FreeNav',
-    'version' => '5.2.1',
+    'version' => '5.4.0',
     'description' => 'A free, full-featured navigation menu builder for Craft CMS',
     'developer' => 'Justin Holt',
     'developerUrl' => 'https://craft-freenav.com',
     'documentationUrl' => 'https://craft-freenav.com/docs',
   ),
-  'johnfmorton/craft-llm-ready' => 
+  'digitale-jungle/craft-easy-layout' => 
   array (
-    'class' => 'johnfmorton\\llmready\\LlmReady',
-    'basePath' => $vendorDir . '/johnfmorton/craft-llm-ready/src',
-    'handle' => 'llm-ready',
+    'class' => 'digitalejungle\\crafteasylayout\\Plugin',
+    'basePath' => $vendorDir . '/digitale-jungle/craft-easy-layout/src',
+    'handle' => 'easy-layout',
     'aliases' => 
     array (
-      '@johnfmorton/llmready' => $vendorDir . '/johnfmorton/craft-llm-ready/src',
+      '@digitalejungle/crafteasylayout' => $vendorDir . '/digitale-jungle/craft-easy-layout/src',
     ),
-    'name' => 'LLM Ready',
-    'version' => '1.15.0',
-    'description' => 'Serve Markdown versions of your Craft CMS pages to AI crawlers and LLMs via .md URLs, content negotiation, and user-agent detection.',
-    'developer' => 'John F Morton',
-    'developerUrl' => 'https://johnfmorton.com/',
-    'documentationUrl' => 'https://github.com/johnfmorton/craft-llm-ready',
+    'name' => 'Easy Layout',
+    'version' => '1.0.1',
+    'description' => 'Let editors drag, resize, and arrange nested entries on a visual grid.',
+    'developer' => 'Digitale Jungle',
+    'developerUrl' => 'https://digitalejungle.be',
+    'developerEmail' => 'david@digitalejungle.be',
+    'documentationUrl' => 'https://github.com/DigitaleJungle/craft-easy-layout/blob/main/README.md',
   ),
 );

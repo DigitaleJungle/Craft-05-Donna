@@ -5,6 +5,7 @@
 .env
 /.claude
 /source
+AGENTS.md
 
 # ds_store files
 .DS_Store

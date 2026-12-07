@@ -17,6 +17,7 @@ use verbb\formie\helpers\FieldBuilderPolicy;
 use verbb\formie\helpers\References;
 use verbb\formie\helpers\SchemaHelper;
 use verbb\formie\helpers\UploadAccess;
+use verbb\formie\helpers\UrlHelper;
 use verbb\formie\helpers\ValidationMessagesHelper;
 use verbb\formie\helpers\Variables;
 use verbb\formie\models\BrowserModule;
@@ -48,7 +49,6 @@ use craft\helpers\Gql as GqlHelper;
 use craft\helpers\Html;
 use craft\helpers\Json;
 use craft\helpers\Template;
-use craft\helpers\UrlHelper;
 use craft\models\Volume;
 use craft\models\VolumeFolder;
 use craft\services\ElementSources;
@@ -250,6 +250,35 @@ class FileUpload extends ElementField
         return false;
     }
 
+    public function getInstanceSettings(): array
+    {
+        // The subfolder path and filename format can take values from other fields in this form,
+        // so each placement keeps its own.
+        return array_merge(parent::getInstanceSettings(), [
+            'uploadLocationSubpath' => $this->uploadLocationSubpath,
+            'filenameFormat' => $this->filenameFormat,
+        ]);
+    }
+
+    public function applyInstanceSettings(array|string|null $settings): void
+    {
+        parent::applyInstanceSettings($settings);
+
+        $settings = is_string($settings) ? Json::decodeIfJson($settings) : $settings;
+
+        if (!is_array($settings)) {
+            return;
+        }
+
+        if (array_key_exists('uploadLocationSubpath', $settings)) {
+            $this->uploadLocationSubpath = is_string($settings['uploadLocationSubpath']) ? $settings['uploadLocationSubpath'] : null;
+        }
+
+        if (array_key_exists('filenameFormat', $settings)) {
+            $this->filenameFormat = $settings['filenameFormat'];
+        }
+    }
+
     public function getFieldTypeConfigData(): array
     {
         $options = $this->getSourceOptions();
@@ -358,7 +387,7 @@ class FileUpload extends ElementField
         if (is_array($value) && isset($value['mutationData'])) {
             if ($paramName = $this->requestParamName($element)) {
                 // Save for later, in the format `fields.repeater.rows.new2.fields.file`.
-                $uploadedDataFiles[$paramName] = $value['mutationData'];
+                $uploadedDataFiles[$paramName] = $this->_filterRequestDataFiles($value['mutationData']);
             }
 
             unset($value['mutationData']);
@@ -1038,7 +1067,7 @@ class FileUpload extends ElementField
                     'data-formie-size-min-limit' => $minFileSize,
                     'data-formie-size-max-limit' => $sizeMaxLimit,
                     'data-formie-file-limit' => $maxFiles,
-                    'data-formie-file-upload-hydrate-endpoint' => UrlHelper::actionUrl('formie/file-upload/hydrate'),
+                    'data-formie-file-upload-hydrate-endpoint' => UrlHelper::frontEndActionUrl('formie/file-upload/hydrate'),
                     'aria-describedby' => $this->hasInstructions() ? "{$id}-instructions" : null,
                 ], ValidationMessagesHelper::fileUploadValidationBrowserAttributes(
                     $this,
@@ -1123,6 +1152,16 @@ class FileUpload extends ElementField
         return $variables;
     }
 
+    protected function availableSources(): array
+    {
+        // Outside the settings context, Craft adds a Temporary Uploads source and creates that folder for the
+        // current visitor, so every front-end render would leave one behind. Upload fields only use volumes.
+        return ArrayHelper::where(
+            Craft::$app->getElementSources()->getSources(Asset::class, ElementSources::CONTEXT_SETTINGS),
+            fn($s) => $s['type'] !== ElementSources::TYPE_HEADING
+        );
+    }
+
     protected function supportedDefaults(): array
     {
         return ['uploadLocationSource', 'displayType', 'assetDataRetention', 'assetDataRetentionValue'];
@@ -1202,6 +1241,31 @@ class FileUpload extends ElementField
             'restrictFiles' => (bool)$this->restrictFiles,
             'minFileSize' => $this->minFileSize !== null ? (float)$this->minFileSize : null,
             'maxFileSize' => $this->maxFileSize !== null ? (float)$this->maxFileSize : null,
+            // The Upload Manager's own markup, which its browser module drives, as in server-rendered forms.
+            'html' => $this->_getClientUploadManagerHtml(),
+        ]);
+    }
+
+    private function _getClientUploadManagerHtml(): ?string
+    {
+        if ($this->displayType !== 'uploadManager' || !($form = $this->getForm())) {
+            return null;
+        }
+
+        // The same template as server-rendered forms, without the element query their input variables prepare, so a
+        // client definition never queries assets. A new client-rendered form has no uploads to show.
+        return $form->renderTemplate($this->defineInputTemplatePath(), [
+            'form' => $form,
+            'name' => $this->handle,
+            'value' => null,
+            'field' => $this,
+            'errors' => [],
+            'submission' => null,
+            'includeScriptsInline' => false,
+            'templateVars' => [],
+            'inputName' => null,
+            'fieldLabelPrefix' => null,
+            'fieldLabelSuffix' => null,
         ]);
     }
 
@@ -1219,9 +1283,9 @@ class FileUpload extends ElementField
                 'moduleId' => 'formie:upload-manager',
                 'surfaces' => [BrowserModule::SURFACE_SERVER_RENDERED, BrowserModule::SURFACE_CLIENT_RENDERED],
                 'config' => [
-                    'uploadEndpoint' => UrlHelper::actionUrl('formie/file-upload/upload'),
-                    'deleteEndpoint' => UrlHelper::actionUrl('formie/file-upload/delete'),
-                    'hydrateEndpoint' => UrlHelper::actionUrl('formie/file-upload/hydrate'),
+                    'uploadEndpoint' => UrlHelper::frontEndActionUrl('formie/file-upload/upload'),
+                    'deleteEndpoint' => UrlHelper::frontEndActionUrl('formie/file-upload/delete'),
+                    'hydrateEndpoint' => UrlHelper::frontEndActionUrl('formie/file-upload/hydrate'),
                     'maxFiles' => $this->maxFiles !== null ? (int)$this->maxFiles : null,
                     'minFileSize' => $this->minFileSize !== null ? (float)$this->minFileSize : null,
                     'maxFileSize' => $this->maxFileSize !== null ? (float)$this->maxFileSize : null,
@@ -1249,6 +1313,7 @@ class FileUpload extends ElementField
         return [
             FieldReferenceValue::primary(types: [ReferenceType::Text, ReferenceType::Url, ReferenceType::Boolean, ReferenceType::List]),
             FieldReferenceValue::selector('url', Craft::t('formie', 'URL'), [ReferenceType::Text, ReferenceType::Url]),
+            ...$this->elementLinkReferenceValues(),
             FieldReferenceValue::selector('filename', Craft::t('formie', 'Filename')),
             FieldReferenceValue::selector('extension', Craft::t('formie', 'Extension')),
             FieldReferenceValue::selector('size', Craft::t('formie', 'Size'), [ReferenceType::Number, ReferenceType::Text]),
@@ -1263,7 +1328,7 @@ class FileUpload extends ElementField
             ['uploadLocationSource'],
             'required',
             'when' => fn() => !static::$relaxLegacyUpgradeValidation && empty(Formie::$plugin->getFormDefaults()->resolveFieldTypeDefaults(self::class)['uploadLocationSource'] ?? null),
-            'message' => Craft::t('formie', 'Upload Location must be selected.'),
+            'message' => Craft::t('formie', 'Upload Location must be selected for the {field} field.', ['field' => $this->label]),
         ];
 
         $rules[] = [
@@ -1321,10 +1386,6 @@ class FileUpload extends ElementField
                 switch ($file['type']) {
                     case 'data':
                         FileHelper::writeToFile($tempPath, $file['data']);
-
-                        break;
-                    case 'file':
-                        rename($file['path'], $tempPath);
 
                         break;
                     case 'upload':
@@ -1543,6 +1604,21 @@ class FileUpload extends ElementField
         return isset($file['path']) && is_file($file['path']) ? filesize($file['path']) : null;
     }
 
+    private function _filterRequestDataFiles(mixed $files): array
+    {
+        // Request values can only carry file contents. Server paths and upload handles come
+        // from PHP's own upload handling, never from posted values.
+        if (!is_array($files)) {
+            return [];
+        }
+
+        return array_filter($files, static fn($file) => is_array($file)
+            && ($file['type'] ?? null) === 'data'
+            && is_string($file['data'] ?? null)
+            && is_string($file['filename'] ?? null)
+            && $file['filename'] !== '');
+    }
+
     private function _getUploadedFiles(ElementInterface $element): array
     {
         if (self::$_stagedElements[$element][$this->valueKey()] ?? false) {
@@ -1580,7 +1656,7 @@ class FileUpload extends ElementField
         return $files;
     }
 
-    private function _findFolder(?ElementInterface $element): VolumeFolder
+    private function _findFolder(?ElementInterface $element, bool $createFolder = true): VolumeFolder
     {
         $subpath = $this->uploadLocationSubpath;
 
@@ -1661,6 +1737,10 @@ class FileUpload extends ElementField
 
         // Ensure that the folder exists
         if (!$folder) {
+            if (!$createFolder) {
+                throw new InvalidSubpathException($subpath);
+            }
+
             $folder = $assetsService->ensureFolderByFullPathAndVolume($subpath, $volume);
         }
 
@@ -1687,7 +1767,8 @@ class FileUpload extends ElementField
     private function _getCpUploadFolderId(?ElementInterface $element, Volume $volume): int
     {
         try {
-            return (int)$this->_findFolder($element)->id;
+            // Opening the screen shouldn't create the folder. A file uploaded to the root moves into it on save.
+            return (int)$this->_findFolder($element, false)->id;
         } catch (InvalidSubpathException) {
             // A new submission can't resolve a subpath that uses its values yet.
             return (int)Craft::$app->getAssets()->getRootFolderByVolumeId($volume->id)->id;
@@ -1831,9 +1912,9 @@ class FileUpload extends ElementField
         float|int $minFileSize,
         float|int|string|null $maxFiles,
     ): ?SlotTag {
-        $uploadEndpoint = UrlHelper::actionUrl('formie/file-upload/upload');
-        $deleteEndpoint = UrlHelper::actionUrl('formie/file-upload/delete');
-        $hydrateEndpoint = UrlHelper::actionUrl('formie/file-upload/hydrate');
+        $uploadEndpoint = UrlHelper::frontEndActionUrl('formie/file-upload/upload');
+        $deleteEndpoint = UrlHelper::frontEndActionUrl('formie/file-upload/delete');
+        $hydrateEndpoint = UrlHelper::frontEndActionUrl('formie/file-upload/hydrate');
         $validationAttributes = ValidationMessagesHelper::fileUploadValidationBrowserAttributes(
             $this,
             (int)$maxFiles,
