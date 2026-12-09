@@ -268,23 +268,6 @@ return array (
     'developerUrl' => 'https://johnfmorton.com/',
     'documentationUrl' => 'https://github.com/johnfmorton/craft-llm-ready',
   ),
-  'craftcms/ckeditor' => 
-  array (
-    'class' => 'craft\\ckeditor\\Plugin',
-    'basePath' => $vendorDir . '/craftcms/ckeditor/src',
-    'handle' => 'ckeditor',
-    'aliases' => 
-    array (
-      '@craft/ckeditor' => $vendorDir . '/craftcms/ckeditor/src',
-    ),
-    'name' => 'CKEditor',
-    'version' => '5.11.0',
-    'description' => 'Edit rich text content in Craft CMS using CKEditor.',
-    'developer' => 'Pixel & Tonic',
-    'developerUrl' => 'https://pixelandtonic.com/',
-    'developerEmail' => 'support@craftcms.com',
-    'documentationUrl' => 'https://github.com/craftcms/ckeditor/blob/5.x/README.md',
-  ),
   'verbb/buttonbox' => 
   array (
     'class' => 'verbb\\buttonbox\\ButtonBox',
@@ -371,5 +354,22 @@ return array (
     'developerUrl' => 'https://digitalejungle.be',
     'developerEmail' => 'david@digitalejungle.be',
     'documentationUrl' => 'https://github.com/DigitaleJungle/craft-easy-layout/blob/main/README.md',
+  ),
+  'craftcms/ckeditor' => 
+  array (
+    'class' => 'craft\\ckeditor\\Plugin',
+    'basePath' => $vendorDir . '/craftcms/ckeditor/src',
+    'handle' => 'ckeditor',
+    'aliases' => 
+    array (
+      '@craft/ckeditor' => $vendorDir . '/craftcms/ckeditor/src',
+    ),
+    'name' => 'CKEditor',
+    'version' => '5.11.2',
+    'description' => 'Edit rich text content in Craft CMS using CKEditor.',
+    'developer' => 'Pixel & Tonic',
+    'developerUrl' => 'https://pixelandtonic.com/',
+    'developerEmail' => 'support@craftcms.com',
+    'documentationUrl' => 'https://github.com/craftcms/ckeditor/blob/5.x/README.md',
   ),
 );

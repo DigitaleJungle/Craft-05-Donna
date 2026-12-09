@@ -683,12 +683,12 @@
         },
         {
             "name": "craftcms/ckeditor",
-            "version": "5.11.0",
-            "version_normalized": "5.11.0.0",
+            "version": "5.11.2",
+            "version_normalized": "5.11.2.0",
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/craftcms/ckeditor/zipball/392390c00ea038dd9d947fbe48989854c921c7df",
-                "reference": "392390c00ea038dd9d947fbe48989854c921c7df",
+                "url": "https://api.github.com/repos/craftcms/ckeditor/zipball/9b4326d80175a65b05483054d306efacf4b1a54d",
+                "reference": "9b4326d80175a65b05483054d306efacf4b1a54d",
                 "shasum": ""
             },
             "require": {
@@ -698,7 +698,8 @@
                 "nystudio107/craft-code-editor": ">=1.0.8 <=1.0.13 || ^1.0.16",
                 "php": "^8.2"
             },
-            "time": "2026-12-03T00:03:55+00:00",
+            "time": "2026-12-08T19:47:27+00:00",
+            "published-time": "2026-12-08T19:47:33+00:00",
             "type": "craft-plugin",
             "extra": {
                 "name": "CKEditor",
@@ -2085,17 +2086,17 @@
         },
         {
             "name": "embed/embed",
-            "version": "v4.8.0",
-            "version_normalized": "4.8.0.0",
+            "version": "v4.8.1",
+            "version_normalized": "4.8.1.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/php-embed/Embed.git",
-                "reference": "eaf9592037ccf59dd1b7320a082da6c2bf1f0a94"
+                "reference": "84d02e32b3fa40869e767a5a4d0df0c65a717015"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/php-embed/Embed/zipball/eaf9592037ccf59dd1b7320a082da6c2bf1f0a94",
-                "reference": "eaf9592037ccf59dd1b7320a082da6c2bf1f0a94",
+                "url": "https://api.github.com/repos/php-embed/Embed/zipball/84d02e32b3fa40869e767a5a4d0df0c65a717015",
+                "reference": "84d02e32b3fa40869e767a5a4d0df0c65a717015",
                 "shasum": ""
             },
             "require": {
@@ -2124,7 +2125,8 @@
                 "ext-intl": "To resolve internationalized domain names when protecting against SSRF",
                 "symfony/css-selector": "If you want to get elements using css selectors"
             },
-            "time": "2026-11-26T22:29:57+00:00",
+            "time": "2026-12-06T18:50:35+00:00",
+            "published-time": "2026-12-06T18:50:50+00:00",
             "type": "library",
             "installation-source": "dist",
             "autoload": {
@@ -2145,6 +2147,10 @@
                     "email": "oom@oscarotero.com",
                     "homepage": "http://oscarotero.com",
                     "role": "Developer"
+                },
+                {
+                    "name": "Vítor de Oliveira",
+                    "email": "vitorjaime@gmail.com"
                 }
             ],
             "description": "PHP library to retrieve page info using oembed, opengraph, etc",
@@ -4663,17 +4669,17 @@
         },
         {
             "name": "masterminds/html5",
-            "version": "2.12.0",
-            "version_normalized": "2.12.0.0",
+            "version": "2.13.0",
+            "version_normalized": "2.13.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Masterminds/html5-php.git",
-                "reference": "15e16663bd6f512352209d0e3a789c0a691c0d9b"
+                "reference": "a0d4fa584963d60c6abef6606e1f11ad91df07fd"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Masterminds/html5-php/zipball/15e16663bd6f512352209d0e3a789c0a691c0d9b",
-                "reference": "15e16663bd6f512352209d0e3a789c0a691c0d9b",
+                "url": "https://api.github.com/repos/Masterminds/html5-php/zipball/a0d4fa584963d60c6abef6606e1f11ad91df07fd",
+                "reference": "a0d4fa584963d60c6abef6606e1f11ad91df07fd",
                 "shasum": ""
             },
             "require": {
@@ -4684,7 +4690,8 @@
             "require-dev": {
                 "phpunit/phpunit": "^6 || ^7 || ^8 || ^9 || ^10"
             },
-            "time": "2026-10-25T08:57:58+00:00",
+            "time": "2026-12-08T21:56:46+00:00",
+            "published-time": "2026-12-08T21:57:45+00:00",
             "type": "library",
             "extra": {
                 "branch-alias": {
@@ -4728,7 +4735,7 @@
             ],
             "support": {
                 "issues": "https://github.com/Masterminds/html5-php/issues",
-                "source": "https://github.com/Masterminds/html5-php/tree/2.12.0"
+                "source": "https://github.com/Masterminds/html5-php/tree/2.13.0"
             },
             "install-path": "../masterminds/html5"
         },

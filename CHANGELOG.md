@@ -1,3 +1,9 @@
+# Version v0.0.1 - Automated Updates
+
+**Released:** 09/12/2026
+
+* ckeditor 5.11.0 => 5.11.2
+
 # Version v1.2.54 - Automated Updates
 
 **Released:** 18/11/2026

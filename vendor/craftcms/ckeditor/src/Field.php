@@ -92,7 +92,8 @@ use yii\validators\Validator;
  * CKEditor field type
  *
  * @property string|null $json
- * @property CkeEntryType[] $entryTypes
+ * @property-read CkeEntryType[] $entryTypes
+ * @property-write array<EntryType|CkeEntryType|string|array> $entryTypes
  * @author Pixel & Tonic, Inc. <support@pixelandtonic.com>
  */
 class Field extends HtmlField implements ElementContainerFieldInterface, MergeableFieldInterface, CrossSiteCopyableFieldInterface, McpOutputFieldInterface
@@ -144,7 +145,7 @@ class Field extends HtmlField implements ElementContainerFieldInterface, Mergeab
     private static array $entryManagers = [];
 
     /**
-     * @var WeakMap<ElementInterface,array<int,true>>|null
+     * @var WeakMap<ElementInterface,array<int|string,true>>|null
      */
     private static ?WeakMap $pendingDuplications = null;
 
@@ -1283,12 +1284,16 @@ class Field extends HtmlField implements ElementContainerFieldInterface, Mergeab
             return $html;
         }
 
+        // A copy without the field, so oEmbed content isn’t fetched and `<oembed>` tags stay as stored.
+        // The value’s own cached chunks are left untouched too.
+        $data = new FieldData($value->getRawContent(), $value->getSiteId());
+
         // Explicitly requested fields return their nested entries for MCP to expand, like Matrix fields
         if ($context->requested) {
-            return $this->mcpChunks($value);
+            return $this->mcpChunks($data);
         }
 
-        $entries = $value->getEntries()->indexBy('id')->all();
+        $entries = $data->getEntries()->indexBy('id')->all();
         $isPublic = $context->public ? $this->publicMcpEntryFilter() : null;
 
         return $this->replaceEntryTags($html, function(array $attributes, string $tag, string $content) use ($entries, $isPublic): string {
@@ -1312,11 +1317,8 @@ class Field extends HtmlField implements ElementContainerFieldInterface, Mergeab
     /**
      * Returns the field value as a list of markup and nested entry chunks, for MCP to expand the entries.
      */
-    private function mcpChunks(FieldData $value): array
+    private function mcpChunks(FieldData $data): array
     {
-        // A copy without the field, so oEmbed content isn’t fetched and `<oembed>` tags stay as stored.
-        // The value’s own cached chunks are left untouched too.
-        $data = new FieldData($value->getRawContent(), $value->getSiteId());
         $chunks = [];
 
         foreach ($data->getChunks(false) as $chunk) {
@@ -1339,15 +1341,18 @@ class Field extends HtmlField implements ElementContainerFieldInterface, Mergeab
         try {
             /** @var Access $access */
             $access = Craft::$app->get('mcp')->getCapabilityContainer()->get(Access::class);
-            $approved = in_array($this->id, $access->ids('nestedEntryFields'), true);
+            $fieldIds = $access->ids('nestedEntryFields');
+            $approved = in_array($this->id, $fieldIds, true);
             $flags = $access->elementFlags();
         } catch (Throwable) {
             // Fail closed if the public scope can’t be determined
             return fn(Entry $entry): bool => false;
         }
 
+        // Tags can reference entries owned by other fields, so the entry’s own field must be approved too
         return fn(Entry $entry): bool => (
             $approved &&
+            in_array($entry->fieldId, $fieldIds, true) &&
             !$entry->trashed &&
             ($flags['drafts'] || !$entry->getIsDraft()) &&
             ($flags['revisions'] || !$entry->getIsRevision()) &&
@@ -1411,6 +1416,16 @@ class Field extends HtmlField implements ElementContainerFieldInterface, Mergeab
     /**
      * @inheritdoc
      */
+    public function afterSave(bool $isNew): void
+    {
+        // Forget the cached entry manager, so the next one uses the field's new settings
+        unset(self::$entryManagers[$this->id]);
+        parent::afterSave($isNew);
+    }
+
+    /**
+     * @inheritdoc
+     */
     public function afterElementSave(ElementInterface $element, bool $isNew): void
     {
         if ($element->duplicateOf || $element->isFieldDirty($this->handle)) {
@@ -1421,6 +1436,8 @@ class Field extends HtmlField implements ElementContainerFieldInterface, Mergeab
             $this->imageMode === self::IMAGE_MODE_IMG &&
             $this->_hasDynamicUploadSubpath() &&
             !$element->propagating &&
+            // Revision copies of nested entries can still have the live owner as their owner, so check the element too
+            !$element->getIsRevision() &&
             !$element->getRootOwner()->getIsRevision()
         ) {
             $this->moveTempAssets($element);
@@ -2313,7 +2330,6 @@ JS;
         // Ensure <figure> tags have `image` or `media` classes
         $offset = 0;
         while (preg_match('/<figure\b[^>]*>\s*<(img|iframe)\b.*?<\/figure>/is', $value, $match, PREG_OFFSET_CAPTURE, $offset)) {
-            /** @var int $startPos */
             $startPos = $match[0][1];
             $endPos = $startPos + strlen($match[0][0]);
 
@@ -2368,7 +2384,6 @@ JS;
     {
         $offset = 0;
         while (preg_match('/<pre\b[^>]*>\s*(.*?)<\/pre>/is', $value, $match, PREG_OFFSET_CAPTURE, $offset)) {
-            /** @var int $startPos */
             $startPos = $match[1][1];
             $endPos = $startPos + strlen($match[1][0]);
             $preContent = $match[1][0];
@@ -2549,7 +2564,7 @@ JS;
         }
 
         $sources = Collection::make(Craft::$app->getCategories()->getAllGroups())
-            ->filter(fn(CategoryGroup $group) => $group->getSiteSettings()[$element->siteId]?->hasUrls ?? false)
+            ->filter(fn(CategoryGroup $group) => $group->getSiteSettings()[$element->siteId]->hasUrls ?? false)
             ->map(fn(CategoryGroup $group) => "group:$group->uid")
             ->values()
             ->all();
