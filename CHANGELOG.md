@@ -1,3 +1,9 @@
+# Version v0.0.2 - Automated Updates
+
+**Released:** 11/12/2026
+
+* craft 5.12.5 => 5.12.6 (CRITICAL)
+
 # Version v0.0.1 - Automated Updates
 
 **Released:** 09/12/2026
