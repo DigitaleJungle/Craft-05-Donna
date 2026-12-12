@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0 - 2026-12-11
+
+### Added
+- Added `OAuth::reloadCrossSiteCallback()`, so OAuth callbacks keep the signed-in user’s session on sites that set `sameSiteCookieValue` to `Strict`. ([verbb/xero#14](https://github.com/verbb/xero/issues/14))
+
+### Fixed
+- Fixed the Instagram provider using the retired Instagram Basic Display API. It now uses Instagram API with Instagram Login, which needs an Instagram professional account and an app set up for Instagram Login.
+
 ## 2.0.62 - 2026-11-24
 
 ### Fixed
@@ -89,7 +97,7 @@
 ## 2.0.48 - 2026-09-29
 
 ### Fixed
-- Fixed a high-severity external identity verification vulnerability.
+- Fixed a high-severity external identity verification vulnerability. ([GHSA-h53r-cx6j-9m93](https://github.com/verbb/auth/security/advisories/GHSA-h53r-cx6j-9m93))
 - Fixed a high-severity OAuth callback integrity vulnerability.
 - Fixed OAuth callbacks retaining authority after the initiating Craft user loses access.
 - Fixed OAuth callbacks accepting unsigned external return URLs.

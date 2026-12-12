@@ -221,6 +221,11 @@ abstract class BaseVisualOptionsField extends BaseChoiceField
                 $this->addError('options', Craft::t('buttonbox', 'Option labels and values must be unique.'));
             }
 
+            // A disabled default would make every new element fail validation.
+            if (!empty($option['default']) && !empty($option['disabled'])) {
+                $this->addError('options', Craft::t('buttonbox', 'Option {number} cannot be both the default and disabled.', ['number' => $index + 1]));
+            }
+
             $labels[] = $option['label'];
             $values[] = $option['value'];
             $defaults += !empty($option['default']) ? 1 : 0;
@@ -361,6 +366,37 @@ abstract class BaseVisualOptionsField extends BaseChoiceField
         ];
     }
 
+    public function previewPlaceholderHtml(mixed $value, ?ElementInterface $element): string
+    {
+        // Craft reads the Custom rows, which aren't the choices for option sets or providers.
+        $options = array_values(array_filter($this->resolveOptions(), fn(array $option) => $option['value'] !== ''));
+
+        if (!$options) {
+            return Craft::t('app', 'Option Label');
+        }
+
+        $labels = [$options[0]['label']];
+
+        if (static::$multi) {
+            $labels[] = end($options)['label'];
+        }
+
+        return implode(', ', array_map(fn(string $label) => Html::encode($label), $labels));
+    }
+
+    public function getInputSchema(): array
+    {
+        // Craft 5.12+ lists the Custom rows here too. Provider choices can depend on the element, so they aren't listed.
+        $values = $this->optionSource === 'provider' ? [] : array_column($this->resolveOptions(), 'value');
+        $itemSchema = ['type' => 'string'];
+
+        if (!$this->customOptions && $values) {
+            $itemSchema['enum'] = $values;
+        }
+
+        return static::$multi ? ['type' => 'array', 'items' => $itemSchema] : $itemSchema;
+    }
+
     public function resolveOptions(mixed $value = null, ?ElementInterface $element = null): array
     {
         if ($this->optionSource === 'projectSet') {
@@ -467,7 +503,8 @@ abstract class BaseVisualOptionsField extends BaseChoiceField
         $rules[] = [['imageFit'], 'in', 'range' => ['contain', 'cover']];
         $rules[] = [['showClearButton'], 'boolean'];
         $rules[] = [['appearance'], 'validateAppearance', 'skipOnEmpty' => false];
-        $rules[] = [['projectSet'], 'validateProjectSet'];
+        // An Option set source with no set chosen must reach the validator, which reports it.
+        $rules[] = [['projectSet'], 'validateProjectSet', 'skipOnEmpty' => false];
         $rules[] = [['options'], 'validateVisualOptions'];
 
         return $rules;
@@ -476,6 +513,20 @@ abstract class BaseVisualOptionsField extends BaseChoiceField
     protected function options(): array
     {
         return $this->resolveOptions();
+    }
+
+    protected function defaultValue(): array|string|null
+    {
+        // Fields saved before a disabled default was rejected must not preselect a value that fails validation.
+        $defaults = [];
+
+        foreach ($this->options() as $option) {
+            if (!empty($option['default']) && empty($option['disabled'])) {
+                $defaults[] = $option['value'];
+            }
+        }
+
+        return static::$multi ? $defaults : ($defaults[0] ?? null);
     }
 
     protected function translatedOptions(bool $encode = false, mixed $value = null, ?ElementInterface $element = null): array
@@ -521,15 +572,13 @@ abstract class BaseVisualOptionsField extends BaseChoiceField
         if ($value instanceof MultiVisualOptionData) {
             foreach ($value as $selectedOption) {
                 if (!$selectedOption->valid) {
-                    $options[] = $this->_invalidInputOption((string)$selectedOption->value);
+                    $this->_addUnavailableSelection($options, $selectedOption);
                 }
             }
         } elseif ($value instanceof SingleVisualOptionData && !$value->valid && $value->value !== null) {
-            if (!$static) {
-                Craft::$app->getView()->setInitialDeltaValue($this->handle, $this->encodeValue($value->value));
-            }
-
-            $options[] = $this->_invalidInputOption((string)$value->value);
+            // The input renders the stored value as it is, so Craft's delta tracking can use the form's first serialization.
+            // An explicit initial value wouldn't match, because every presentation except Dropdown also posts an empty fallback.
+            $this->_addUnavailableSelection($options, $value);
         }
 
         $template = $this->presentation === 'dropdown' && !static::$multi ? 'dropdown' : 'input';
@@ -592,6 +641,25 @@ abstract class BaseVisualOptionsField extends BaseChoiceField
         return (new ColorValidator())->validate($color) ? $color : null;
     }
 
+    private function _addUnavailableSelection(array &$options, VisualOptionData $selection): void
+    {
+        // A disabled choice is still configured, so it keeps its own option and reason. Only values missing from the option source get a stand-in.
+        if ($selection->disabled) {
+            $value = $this->encodeValue((string)$selection->value);
+
+            foreach ($options as &$option) {
+                if ($option['value'] === $value) {
+                    $option['selected'] = true;
+                    $option['invalid'] = true;
+
+                    return;
+                }
+            }
+        }
+
+        $options[] = $this->_invalidInputOption((string)$selection->value);
+    }
+
     private function _invalidInputOption(string $value): array
     {
         return [
@@ -618,8 +686,9 @@ abstract class BaseVisualOptionsField extends BaseChoiceField
     {
         $surface = is_array($option['surface'] ?? null) ? $option['surface'] : [];
 
+        // An unknown mode stays null, so the editor still reads a plain `color` as a solid colour.
         return array_merge($option, [
-            'surfaceMode' => $option['surfaceMode'] ?? ($surface['mode'] ?? ''),
+            'surfaceMode' => $option['surfaceMode'] ?? ($surface['mode'] ?? null),
             'surfaceValue' => $option['surfaceValue'] ?? ($surface['value'] ?? $surface['from'] ?? $surface['radius'] ?? $surface['size'] ?? $option['color'] ?? ''),
             'surfaceSecondary' => $option['surfaceSecondary'] ?? ($surface['to'] ?? $surface['aspectRatio'] ?? ''),
             'surfaceAngle' => $option['surfaceAngle'] ?? ($surface['angle'] ?? ''),

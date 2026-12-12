@@ -13,6 +13,7 @@ use verbb\formie\helpers\StringHelper;
 use verbb\formie\helpers\Table;
 use verbb\formie\models\Stencil;
 use verbb\formie\models\StencilData;
+use verbb\formie\services\Permissions;
 use verbb\formie\services\RuntimeConfiguration;
 use verbb\formie\services\Stencils;
 
@@ -100,6 +101,11 @@ class FormsController extends Controller
 
         if ($renderId !== '') {
             $form->setRenderId($renderId);
+        }
+
+        // Saved progress belongs to the page the form is on, not this action URL.
+        if ($draftContext = $form->resolveDraftContextToken((string)$this->request->getQueryParam('draftContextToken', ''))) {
+            $form->setDraftContext($draftContext);
         }
 
         $this->response->setNoCacheHeaders();
@@ -455,6 +461,7 @@ class FormsController extends Controller
         $currentUser = Craft::$app->getUser()->getIdentity();
         $site = Craft::$app->getSites()->getSiteById($siteId);
         $canTranslateNotifications = false;
+        $canTranslateFields = true;
 
         if (!$site) {
             throw new NotFoundHttpException('Site not found');
@@ -477,6 +484,7 @@ class FormsController extends Controller
             }
 
             $canTranslateNotifications = Formie::$plugin->getPermissions()->canShowFormBuilderTab($currentUser, $persistedForm, 'formie-showNotifications');
+            $canTranslateFields = Formie::$plugin->getPermissions()->canShowFormBuilderTab($currentUser, $persistedForm, Permissions::PERM_SHOW_FORM_FIELDS);
             $translations = $request->getBodyParam('translations');
 
             if (is_string($translations)) {
@@ -580,6 +588,10 @@ class FormsController extends Controller
                 if ($formId && $siteOverrides->isEnabled() && $siteId !== $sourceSiteId && is_array($translations)) {
                     if (!$canTranslateNotifications) {
                         unset($translations['notifications']);
+                    }
+
+                    if (!$canTranslateFields) {
+                        $translations = $this->_withoutFieldTranslations($translations);
                     }
 
                     Formie::$plugin->getStencils()->materializeTranslationsForCopy($form, $duplicatedForm, $siteId, $translations);
@@ -727,9 +739,13 @@ class FormsController extends Controller
             && $siteId !== $sourceSiteId
             && is_array($translations)
         ) {
-            // Omitted notification overrides retain their stored values during the merge.
+            // Omitted notification, page and field overrides retain their stored values during the merge.
             if (!$canTranslateNotifications) {
                 unset($translations['notifications']);
+            }
+
+            if (!$canTranslateFields) {
+                $translations = $this->_withoutFieldTranslations($translations);
             }
 
             $siteOverrides->saveTranslationBundle((int)$savedForm->id, $siteId, $translations);
@@ -787,8 +803,9 @@ class FormsController extends Controller
         $stencilHandles = ArrayHelper::getColumn($stencils, 'handle');
         $handle = $this->request->getParam('handle');
 
+        // Instance stencils by default. A project stencil must be asked for, and saveStencil() refuses it when admin changes are disabled.
         $stencil = new Stencil([
-            'scope' => Stencils::SCOPE_SITE,
+            'scope' => $this->request->getParam('scope') === Stencils::SCOPE_PROJECT ? Stencils::SCOPE_PROJECT : Stencils::SCOPE_SITE,
         ]);
         $stencil->name = $this->request->getParam('title');
 
@@ -1059,6 +1076,14 @@ class FormsController extends Controller
 
     // Private Methods
     // =========================================================================
+
+    private function _withoutFieldTranslations(array $translations): array
+    {
+        // Page names and field labels belong to the fields tab, so users without it keep the stored ones.
+        unset($translations['pages'], $translations['fields'], $translations['fieldOverrides'], $translations['fieldInstanceOverrides']);
+
+        return $translations;
+    }
 
     private function _getCpFormById(int $formId): ?Form
     {

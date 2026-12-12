@@ -234,58 +234,6 @@ return array (
     'hasCpSettings' => false,
     'hasCpSection' => false,
   ),
-  'verbb/expanded-singles' => 
-  array (
-    'class' => 'verbb\\expandedsingles\\ExpandedSingles',
-    'basePath' => $vendorDir . '/verbb/expanded-singles/src',
-    'handle' => 'expanded-singles',
-    'aliases' => 
-    array (
-      '@verbb/expandedsingles' => $vendorDir . '/verbb/expanded-singles/src',
-    ),
-    'name' => 'Expanded Singles',
-    'version' => '3.0.11',
-    'description' => 'A Craft CMS plugin that lists Single sections individually in the Entries sidebar.',
-    'developer' => 'Verbb',
-    'developerUrl' => 'https://verbb.io',
-    'developerEmail' => 'support@verbb.io',
-    'documentationUrl' => 'https://github.com/verbb/expanded-singles',
-    'changelogUrl' => 'https://raw.githubusercontent.com/verbb/expanded-singles/craft-5/CHANGELOG.md',
-  ),
-  'johnfmorton/craft-llm-ready' => 
-  array (
-    'class' => 'johnfmorton\\llmready\\LlmReady',
-    'basePath' => $vendorDir . '/johnfmorton/craft-llm-ready/src',
-    'handle' => 'llm-ready',
-    'aliases' => 
-    array (
-      '@johnfmorton/llmready' => $vendorDir . '/johnfmorton/craft-llm-ready/src',
-    ),
-    'name' => 'LLM Ready',
-    'version' => '1.16.3',
-    'description' => 'Serve Markdown versions of your Craft CMS pages to AI crawlers and LLMs via .md URLs, content negotiation, and user-agent detection.',
-    'developer' => 'John F Morton',
-    'developerUrl' => 'https://johnfmorton.com/',
-    'documentationUrl' => 'https://github.com/johnfmorton/craft-llm-ready',
-  ),
-  'verbb/buttonbox' => 
-  array (
-    'class' => 'verbb\\buttonbox\\ButtonBox',
-    'basePath' => $vendorDir . '/verbb/buttonbox/src',
-    'handle' => 'buttonbox',
-    'aliases' => 
-    array (
-      '@verbb/buttonbox' => $vendorDir . '/verbb/buttonbox/src',
-    ),
-    'name' => 'Button Box',
-    'version' => '5.1.2',
-    'description' => 'Visual choice, position, width, rating and editor action fields for Craft CMS.',
-    'developer' => 'Verbb',
-    'developerUrl' => 'https://verbb.io',
-    'developerEmail' => 'support@verbb.io',
-    'documentationUrl' => 'https://github.com/verbb/buttonbox',
-    'changelogUrl' => 'https://raw.githubusercontent.com/verbb/buttonbox/craft-5/CHANGELOG.md',
-  ),
   'verbb/cp-nav' => 
   array (
     'class' => 'verbb\\cpnav\\CpNav',
@@ -303,24 +251,6 @@ return array (
     'developerEmail' => 'support@verbb.io',
     'documentationUrl' => 'https://github.com/verbb/cp-nav',
     'changelogUrl' => 'https://raw.githubusercontent.com/verbb/cp-nav/craft-5/CHANGELOG.md',
-  ),
-  'verbb/formie' => 
-  array (
-    'class' => 'verbb\\formie\\Formie',
-    'basePath' => $vendorDir . '/verbb/formie/src',
-    'handle' => 'formie',
-    'aliases' => 
-    array (
-      '@verbb/formie' => $vendorDir . '/verbb/formie/src',
-    ),
-    'name' => 'Formie',
-    'version' => '4.4.0',
-    'description' => 'The most user-friendly forms plugin for Craft.',
-    'developer' => 'Verbb',
-    'developerUrl' => 'https://verbb.io',
-    'developerEmail' => 'support@verbb.io',
-    'documentationUrl' => 'https://github.com/verbb/formie',
-    'changelogUrl' => 'https://raw.githubusercontent.com/verbb/formie/craft-5/CHANGELOG.md',
   ),
   'justinholtweb/craft-free-nav' => 
   array (
@@ -371,5 +301,75 @@ return array (
     'developerUrl' => 'https://pixelandtonic.com/',
     'developerEmail' => 'support@craftcms.com',
     'documentationUrl' => 'https://github.com/craftcms/ckeditor/blob/5.x/README.md',
+  ),
+  'verbb/expanded-singles' => 
+  array (
+    'class' => 'verbb\\expandedsingles\\ExpandedSingles',
+    'basePath' => $vendorDir . '/verbb/expanded-singles/src',
+    'handle' => 'expanded-singles',
+    'aliases' => 
+    array (
+      '@verbb/expandedsingles' => $vendorDir . '/verbb/expanded-singles/src',
+    ),
+    'name' => 'Expanded Singles',
+    'version' => '3.1.0',
+    'description' => 'A Craft CMS plugin that lists Single sections individually in the Entries sidebar.',
+    'developer' => 'Verbb',
+    'developerUrl' => 'https://verbb.io',
+    'developerEmail' => 'support@verbb.io',
+    'documentationUrl' => 'https://github.com/verbb/expanded-singles',
+    'changelogUrl' => 'https://raw.githubusercontent.com/verbb/expanded-singles/craft-5/CHANGELOG.md',
+  ),
+  'johnfmorton/craft-llm-ready' => 
+  array (
+    'class' => 'johnfmorton\\llmready\\LlmReady',
+    'basePath' => $vendorDir . '/johnfmorton/craft-llm-ready/src',
+    'handle' => 'llm-ready',
+    'aliases' => 
+    array (
+      '@johnfmorton/llmready' => $vendorDir . '/johnfmorton/craft-llm-ready/src',
+    ),
+    'name' => 'LLM Ready',
+    'version' => '1.16.4',
+    'description' => 'Serve Markdown versions of your Craft CMS pages to AI crawlers and LLMs via .md URLs, content negotiation, and user-agent detection.',
+    'developer' => 'John F Morton',
+    'developerUrl' => 'https://johnfmorton.com/',
+    'documentationUrl' => 'https://github.com/johnfmorton/craft-llm-ready',
+  ),
+  'verbb/buttonbox' => 
+  array (
+    'class' => 'verbb\\buttonbox\\ButtonBox',
+    'basePath' => $vendorDir . '/verbb/buttonbox/src',
+    'handle' => 'buttonbox',
+    'aliases' => 
+    array (
+      '@verbb/buttonbox' => $vendorDir . '/verbb/buttonbox/src',
+    ),
+    'name' => 'Button Box',
+    'version' => '5.1.3',
+    'description' => 'Visual choice, position, width, rating and editor action fields for Craft CMS.',
+    'developer' => 'Verbb',
+    'developerUrl' => 'https://verbb.io',
+    'developerEmail' => 'support@verbb.io',
+    'documentationUrl' => 'https://github.com/verbb/buttonbox',
+    'changelogUrl' => 'https://raw.githubusercontent.com/verbb/buttonbox/craft-5/CHANGELOG.md',
+  ),
+  'verbb/formie' => 
+  array (
+    'class' => 'verbb\\formie\\Formie',
+    'basePath' => $vendorDir . '/verbb/formie/src',
+    'handle' => 'formie',
+    'aliases' => 
+    array (
+      '@verbb/formie' => $vendorDir . '/verbb/formie/src',
+    ),
+    'name' => 'Formie',
+    'version' => '4.5.0',
+    'description' => 'The most user-friendly forms plugin for Craft.',
+    'developer' => 'Verbb',
+    'developerUrl' => 'https://verbb.io',
+    'developerEmail' => 'support@verbb.io',
+    'documentationUrl' => 'https://github.com/verbb/formie',
+    'changelogUrl' => 'https://raw.githubusercontent.com/verbb/formie/craft-5/CHANGELOG.md',
   ),
 );

@@ -1,3 +1,12 @@
+# Version v0.0.3 - Automated Updates
+
+**Released:** 12/12/2026
+
+* buttonbox 5.1.2 => 5.1.3
+* expanded-singles 3.0.11 => 3.1.0
+* formie 4.4.0 => 4.5.0
+* llm-ready 1.16.3 => 1.16.4
+
 # Version v0.0.2 - Automated Updates
 
 **Released:** 11/12/2026

@@ -146,6 +146,11 @@
     opacity: 0.55;
 }
 
+/* A stored disabled choice keeps an enabled input so the author can deselect it. */
+.buttonbox-visual__option.is-disabled:has(> .buttonbox-visual__input:not(:disabled)) {
+    cursor: pointer;
+}
+
 .buttonbox-visual__option.is-invalid .buttonbox-visual__control {
     border-color: var(--red-500);
     background: var(--red-050);
@@ -374,6 +379,9 @@
     border: 1px solid var(--border-hairline);
     border-radius: var(--radius-md);
     background: var(--border-hairline);
+    /* The grid is a physical map of the stored positions (left is left on the page), so it must not
+       mirror with a right-to-left control panel language. Arrow keys follow this same order. */
+    direction: ltr;
 }
 
 .buttonbox-position--vertical {
@@ -508,7 +516,14 @@
 
 .buttonbox-rating {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+}
+
+/* An out-of-range warning takes its own line above the symbols. */
+.buttonbox-rating > [data-rating-invalid] {
+    flex-basis: 100%;
+    margin-block: 0 4px;
 }
 
 .buttonbox-rating__option {

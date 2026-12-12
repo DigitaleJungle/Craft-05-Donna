@@ -449,17 +449,17 @@
         },
         {
             "name": "composer/ca-bundle",
-            "version": "1.6.1",
-            "version_normalized": "1.6.1.0",
+            "version": "1.6.2",
+            "version_normalized": "1.6.2.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/composer/ca-bundle.git",
-                "reference": "0c64479fae6952ba4cf021a72c0ac530394c91d4"
+                "reference": "5bb2520e8dd254a7c1fc89f5bc33cc549d01d9b1"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/composer/ca-bundle/zipball/0c64479fae6952ba4cf021a72c0ac530394c91d4",
-                "reference": "0c64479fae6952ba4cf021a72c0ac530394c91d4",
+                "url": "https://api.github.com/repos/composer/ca-bundle/zipball/5bb2520e8dd254a7c1fc89f5bc33cc549d01d9b1",
+                "reference": "5bb2520e8dd254a7c1fc89f5bc33cc549d01d9b1",
                 "shasum": ""
             },
             "require": {
@@ -473,7 +473,8 @@
                 "psr/log": "^1.0 || ^2.0 || ^3.0",
                 "symfony/process": "^4.0 || ^5.0 || ^6.0 || ^7.0"
             },
-            "time": "2026-10-29T14:10:42+00:00",
+            "time": "2026-12-09T15:07:32+00:00",
+            "published-time": "2026-12-09T15:08:58+00:00",
             "type": "library",
             "extra": {
                 "branch-alias": {
@@ -508,7 +509,7 @@
             "support": {
                 "irc": "irc://irc.freenode.org/composer",
                 "issues": "https://github.com/composer/ca-bundle/issues",
-                "source": "https://github.com/composer/ca-bundle/tree/1.6.1"
+                "source": "https://github.com/composer/ca-bundle/tree/1.6.2"
             },
             "funding": [
                 {
@@ -2466,17 +2467,17 @@
         },
         {
             "name": "firebase/php-jwt",
-            "version": "v7.2.2",
-            "version_normalized": "7.2.2.0",
+            "version": "v7.3.0",
+            "version_normalized": "7.3.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/googleapis/php-jwt.git",
-                "reference": "99efeb17d6def8c0295777f2d45b07ff4fdb4e40"
+                "reference": "80013d089d8de1b69c8cf4b495d44c11738d8ef3"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/googleapis/php-jwt/zipball/99efeb17d6def8c0295777f2d45b07ff4fdb4e40",
-                "reference": "99efeb17d6def8c0295777f2d45b07ff4fdb4e40",
+                "url": "https://api.github.com/repos/googleapis/php-jwt/zipball/80013d089d8de1b69c8cf4b495d44c11738d8ef3",
+                "reference": "80013d089d8de1b69c8cf4b495d44c11738d8ef3",
                 "shasum": ""
             },
             "require": {
@@ -2485,7 +2486,7 @@
             "require-dev": {
                 "guzzlehttp/guzzle": "^7.4||^8.0",
                 "phpfastcache/phpfastcache": "^9.2",
-                "phpseclib/phpseclib": "~3.0",
+                "phpseclib/phpseclib": "^3.0||^4.0.1",
                 "phpspec/prophecy-phpunit": "^2.2",
                 "phpunit/phpunit": "^9.5",
                 "psr/cache": "^2.0||^3.0",
@@ -2497,7 +2498,8 @@
                 "paragonie/sodium_compat": "Support EdDSA (Ed25519) signatures when libsodium is not present",
                 "phpseclib/phpseclib": "Support PS256 (RSASSA-PSS) signatures"
             },
-            "time": "2026-11-17T00:25:19+00:00",
+            "time": "2026-12-09T00:57:42+00:00",
+            "published-time": "2026-12-09T01:22:25+00:00",
             "type": "library",
             "extra": {
                 "component": {
@@ -2537,7 +2539,7 @@
             ],
             "support": {
                 "issues": "https://github.com/googleapis/php-jwt/issues",
-                "source": "https://github.com/googleapis/php-jwt/tree/v7.2.2"
+                "source": "https://github.com/googleapis/php-jwt/tree/v7.3.0"
             },
             "install-path": "../firebase/php-jwt"
         },
@@ -3511,12 +3513,12 @@
         },
         {
             "name": "johnfmorton/craft-llm-ready",
-            "version": "1.16.3",
-            "version_normalized": "1.16.3.0",
+            "version": "1.16.4",
+            "version_normalized": "1.16.4.0",
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/johnfmorton/craft-llm-ready/zipball/221672b1b73f974d99ebc0cc3bc9e9084e5f5d2f",
-                "reference": "221672b1b73f974d99ebc0cc3bc9e9084e5f5d2f",
+                "url": "https://api.github.com/repos/johnfmorton/craft-llm-ready/zipball/ad1cca292cbb30bf9d0a9ff03d0a360857b5d25f",
+                "reference": "ad1cca292cbb30bf9d0a9ff03d0a360857b5d25f",
                 "shasum": ""
             },
             "require": {
@@ -3528,7 +3530,8 @@
                 "craftcms/yii2-adapter": "Required to run on Craft CMS 6.",
                 "nystudio107/craft-seomatic": "Pull entry descriptions directly from SEOmatic by setting Description Field to `seomatic:description`. See SEO-PLUGINS.md."
             },
-            "time": "2026-12-02T21:59:15+00:00",
+            "time": "2026-12-11T16:52:53+00:00",
+            "published-time": "2026-12-11T16:52:59+00:00",
             "type": "craft-plugin",
             "extra": {
                 "handle": "llm-ready",
@@ -9511,17 +9514,17 @@
         },
         {
             "name": "symfony/expression-language",
-            "version": "v7.4.25",
-            "version_normalized": "7.4.25.0",
+            "version": "v7.4.26",
+            "version_normalized": "7.4.26.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/symfony/expression-language.git",
-                "reference": "2c23bc176afc46a0553561e55a91c0ed95338ac0"
+                "reference": "5a4725a657f5867237f12f197d174c98a79dfcf3"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/symfony/expression-language/zipball/2c23bc176afc46a0553561e55a91c0ed95338ac0",
-                "reference": "2c23bc176afc46a0553561e55a91c0ed95338ac0",
+                "url": "https://api.github.com/repos/symfony/expression-language/zipball/5a4725a657f5867237f12f197d174c98a79dfcf3",
+                "reference": "5a4725a657f5867237f12f197d174c98a79dfcf3",
                 "shasum": ""
             },
             "require": {
@@ -9530,7 +9533,8 @@
                 "symfony/deprecation-contracts": "^2.5|^3",
                 "symfony/service-contracts": "^2.5|^3"
             },
-            "time": "2026-11-27T14:05:48+00:00",
+            "time": "2026-12-10T06:47:28+00:00",
+            "published-time": "2026-12-10T12:09:07+00:00",
             "type": "library",
             "installation-source": "dist",
             "autoload": {
@@ -9558,7 +9562,7 @@
             "description": "Provides an engine that can compile and evaluate expressions",
             "homepage": "https://symfony.com",
             "support": {
-                "source": "https://github.com/symfony/expression-language/tree/v7.4.25"
+                "source": "https://github.com/symfony/expression-language/tree/v7.4.26"
             },
             "funding": [
                 {
@@ -12555,17 +12559,17 @@
         },
         {
             "name": "verbb/auth",
-            "version": "2.0.62",
-            "version_normalized": "2.0.62.0",
+            "version": "2.1.0",
+            "version_normalized": "2.1.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/verbb/auth.git",
-                "reference": "81bb069858253c0885f229dd3ac05683e10aa338"
+                "reference": "e805bcfa6505b70c168a1cbbec363e4df946ee25"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/verbb/auth/zipball/81bb069858253c0885f229dd3ac05683e10aa338",
-                "reference": "81bb069858253c0885f229dd3ac05683e10aa338",
+                "url": "https://api.github.com/repos/verbb/auth/zipball/e805bcfa6505b70c168a1cbbec363e4df946ee25",
+                "reference": "e805bcfa6505b70c168a1cbbec363e4df946ee25",
                 "shasum": ""
             },
             "require": {
@@ -12580,7 +12584,8 @@
                 "psr/http-message": "^1.0 || ^2.0",
                 "verbb/base": "^3.0.0"
             },
-            "time": "2026-11-24T11:11:48+00:00",
+            "time": "2026-12-11T03:08:54+00:00",
+            "published-time": "2026-12-11T03:09:00+00:00",
             "type": "library",
             "installation-source": "dist",
             "autoload": {
@@ -12616,24 +12621,25 @@
         },
         {
             "name": "verbb/base",
-            "version": "3.0.24",
-            "version_normalized": "3.0.24.0",
+            "version": "3.0.25",
+            "version_normalized": "3.0.25.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/verbb/verbb-base.git",
-                "reference": "4e55dd3ecb75660a7e8e972e3b70de534afe7fc0"
+                "reference": "9ca6e05b4fce88042a4ad2f2c14964f53b6922cf"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/verbb/verbb-base/zipball/4e55dd3ecb75660a7e8e972e3b70de534afe7fc0",
-                "reference": "4e55dd3ecb75660a7e8e972e3b70de534afe7fc0",
+                "url": "https://api.github.com/repos/verbb/verbb-base/zipball/9ca6e05b4fce88042a4ad2f2c14964f53b6922cf",
+                "reference": "9ca6e05b4fce88042a4ad2f2c14964f53b6922cf",
                 "shasum": ""
             },
             "require": {
                 "craftcms/cms": "^5.0.0",
                 "php": "^8.2"
             },
-            "time": "2026-11-28T23:19:01+00:00",
+            "time": "2026-12-09T10:21:22+00:00",
+            "published-time": "2026-12-09T10:21:28+00:00",
             "type": "yii-module",
             "installation-source": "dist",
             "autoload": {
@@ -12669,12 +12675,12 @@
         },
         {
             "name": "verbb/buttonbox",
-            "version": "5.1.2",
-            "version_normalized": "5.1.2.0",
+            "version": "5.1.3",
+            "version_normalized": "5.1.3.0",
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/verbb/buttonbox/zipball/45a2a47ca4da950483e85ffec427acaddf31ec79",
-                "reference": "45a2a47ca4da950483e85ffec427acaddf31ec79",
+                "url": "https://api.github.com/repos/verbb/buttonbox/zipball/418b74f93706de0abd5555b8d471af15e027e91e",
+                "reference": "418b74f93706de0abd5555b8d471af15e027e91e",
                 "shasum": ""
             },
             "require": {
@@ -12682,7 +12688,8 @@
                 "php": "^8.2",
                 "verbb/base": "^3.0.19"
             },
-            "time": "2026-12-04T20:55:16+00:00",
+            "time": "2026-12-11T03:08:45+00:00",
+            "published-time": "2026-12-11T03:09:12+00:00",
             "type": "craft-plugin",
             "extra": {
                 "name": "Button Box",
@@ -12787,12 +12794,12 @@
         },
         {
             "name": "verbb/expanded-singles",
-            "version": "3.0.11",
-            "version_normalized": "3.0.11.0",
+            "version": "3.1.0",
+            "version_normalized": "3.1.0.0",
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/verbb/expanded-singles/zipball/a2a4c727f4b0f6c315b3d67a6fe32fb218c66153",
-                "reference": "a2a4c727f4b0f6c315b3d67a6fe32fb218c66153",
+                "url": "https://api.github.com/repos/verbb/expanded-singles/zipball/bdcf47ab91648f11bc68b83c282af843049048ca",
+                "reference": "bdcf47ab91648f11bc68b83c282af843049048ca",
                 "shasum": ""
             },
             "require": {
@@ -12800,7 +12807,8 @@
                 "php": "^8.2",
                 "verbb/base": "^3.0.20"
             },
-            "time": "2026-11-05T12:14:48+00:00",
+            "time": "2026-12-11T03:08:28+00:00",
+            "published-time": "2026-12-11T03:08:32+00:00",
             "type": "craft-plugin",
             "extra": {
                 "name": "Expanded Singles",
@@ -12843,12 +12851,12 @@
         },
         {
             "name": "verbb/formie",
-            "version": "4.4.0",
-            "version_normalized": "4.4.0.0",
+            "version": "4.5.0",
+            "version_normalized": "4.5.0.0",
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/verbb/formie/zipball/c833a00c2893e12fffdb94d163df2ccc04ee0c0e",
-                "reference": "c833a00c2893e12fffdb94d163df2ccc04ee0c0e",
+                "url": "https://api.github.com/repos/verbb/formie/zipball/98892a4e3af53a810ad7b610e944c85012bf1079",
+                "reference": "98892a4e3af53a810ad7b610e944c85012bf1079",
                 "shasum": ""
             },
             "require": {
@@ -12870,7 +12878,8 @@
                 "verbb/base": "^3.0.20",
                 "verbb/tiptap": "^1.0.6"
             },
-            "time": "2026-12-04T21:10:09+00:00",
+            "time": "2026-12-11T03:23:27+00:00",
+            "published-time": "2026-12-11T03:23:32+00:00",
             "type": "craft-plugin",
             "extra": {
                 "name": "Formie",

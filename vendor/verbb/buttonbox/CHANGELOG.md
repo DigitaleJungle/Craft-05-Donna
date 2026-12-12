@@ -1,5 +1,28 @@
 # Changelog
 
+## 5.1.3 - 2026-12-11
+
+### Fixed
+- Fixed Action Links field layout placements being removed when a field layout was saved while Button Box was disabled. Updating rewrites affected field layouts in project config, so commit the resulting YAML changes.
+- Fixed Action Links fields not refreshing entry-dependent labels and URLs when added with the field layout designer’s New field button, and field layout placements not being replaceable with another field.
+- Fixed Rating fields and presets accepting a blank active or inactive colour, which made pages showing the field fail to load.
+- Fixed Rating fields showing a stored rating above a lowered maximum as a full rating, instead of warning that it’s unavailable.
+- Fixed Visual Choice and Visual Multi-Choice fields allowing a disabled option to be the default, which made new entries fail validation.
+- Fixed Visual Choice and Visual Multi-Choice fields saving with Options Type set to “Option set” but no option set chosen.
+- Fixed visual options with only a `color` losing their colour when saved from the option editor.
+- Fixed split and gradient options without an angle failing to save, and Convert to Custom changing a split’s default angle from 90° to 135°.
+- Fixed visual choice fields showing a stored disabled option as a removed value, instead of selecting it with its Unavailable reason.
+- Fixed untouched visual choice fields holding an unavailable value being marked as changed in drafts, which stopped updates to the entry from merging into them.
+- Fixed element condition rules for Visual Multi-Choice fields not offering the choices from an option set or dynamic options.
+- Fixed field layout previews and input schemas for visual fields not using the choices from an option set or dynamic options.
+- Fixed Visual Choice and Visual Multi-Choice fields that use an option set slowing down as more option sets are added.
+- Fixed Position fields mirroring their grid in right-to-left control panel languages, which selected the opposite side and reversed the arrow keys.
+- Fixed optional Position and Width fields not clearing a disabled or removed value when it was chosen again or Delete was pressed, unless the clear button was shown.
+- Fixed option and action dialogs requesting scripts from the site root, which caused 404 errors in the browser console.
+- Fixed converting a Triggers field not clearing the required setting on its placements in the User and Address field layouts.
+- Fixed converting a legacy field clearing its Default Tip and Default Warning on Craft 5.12 and later.
+- Fixed the legacy field settings notice not showing the field handle placeholder in its conversion command.
+
 ## 5.1.2 - 2026-12-05
 
 ### Fixed

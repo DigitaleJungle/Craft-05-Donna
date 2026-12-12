@@ -1,7 +1,7 @@
 {
     "name": "verbb/auth",
     "description": "A Craft CMS module to make working with authentication for third-parties a breeze.",
-    "version": "2.0.62",
+    "version": "2.1.0",
     "support": {
         "email": "support@verbb.io",
         "issues": "https://github.com/verbb/auth/issues?state=open",
@@ -35,5 +35,8 @@
     },
     "scripts": {
         "lint": "find src tests -type f -name '*.php' -print0 | xargs -0 -n 1 php -l"
+    },
+    "config": {
+        "sort-packages": true
     }
 }

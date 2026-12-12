@@ -146,7 +146,15 @@ class Options extends Component
 
     public function getProjectSet(string $handle): ?array
     {
-        $set = $this->getProjectSets()[$handle] ?? null;
+        // Look up the one referenced set rather than building them all, as fields call this for every value.
+        // A project config set wins over a config-file set with the same key, as in getProjectSets().
+        $optionSet = ButtonBox::$plugin->getOptionSets()->getByUid($handle);
+
+        if ($optionSet) {
+            return array_merge($optionSet->toConfig(), ['label' => $optionSet->name]);
+        }
+
+        $set = ButtonBox::$plugin->getSettings()->optionSets[$handle] ?? null;
 
         return is_array($set) ? $set : null;
     }
@@ -180,10 +188,13 @@ class Options extends Component
                 $visual = $option['visualType'];
                 $primary = $option['surfaceValue'] ?? '';
                 $secondary = $option['surfaceSecondary'] ?? '';
+                // A blank angle uses the rendered default: 90 for splits and 135 for gradients.
+                $angle = $option['surfaceAngle'] ?? '';
+                $angle = $angle !== '' ? $angle : ($visual === 'split' ? 90 : 135);
                 $surface = match ($visual) {
                     '', 'image', 'icon' => [],
                     'solid', 'width', 'ratio' => ['mode' => $visual, 'value' => $primary],
-                    'split', 'gradient' => ['mode' => $visual, 'from' => $primary, 'to' => $secondary, 'angle' => $option['surfaceAngle'] ?? 135],
+                    'split', 'gradient' => ['mode' => $visual, 'from' => $primary, 'to' => $secondary, 'angle' => $angle],
                     'foregroundBackground' => ['mode' => $visual, 'from' => $primary, 'to' => $secondary],
                     'text' => ['mode' => $visual, 'size' => $primary],
                     'shape' => ['mode' => $visual, 'radius' => $primary, 'aspectRatio' => $secondary],

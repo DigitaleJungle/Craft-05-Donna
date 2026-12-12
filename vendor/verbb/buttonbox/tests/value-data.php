@@ -141,6 +141,32 @@ foreach ([VisualChoice::class, VisualMultiChoice::class, Position::class, WidthC
         $suite->check($entry->validate(), 'Optional empty selection failed validation.');
     });
 }
+$suite->test('Option-set choices reach multi-choice conditions, layout previews and input schemas', function() use ($suite) {
+    $settings = \verbb\buttonbox\ButtonBox::$plugin->getSettings();
+    $originalSets = $settings->optionSets;
+    $settings->optionSets = ['bbConditionFormats' => ['label' => 'Formats', 'options' => [
+        ['label' => 'Editorial', 'value' => 'editorial'],
+        ['label' => 'Gallery', 'value' => 'gallery'],
+    ]]];
+    try {
+        // Custom rows kept from before a switch to an option set are not the field's choices.
+        $stale = ['optionSource' => 'projectSet', 'projectSet' => 'bbConditionFormats', 'options' => [['label' => 'A', 'value' => 'a']]];
+        $multi = ButtonBoxFixtures::field(VisualMultiChoice::class, $stale);
+        $single = ButtonBoxFixtures::field(VisualChoice::class, $stale);
+        $section = ButtonBoxFixtures::section([$multi, $single]);
+        $condition = Entry::createCondition();
+        $condition->setFieldLayouts([$section->getEntryTypes()[0]->getFieldLayout()]);
+        $rule = $condition->createConditionRule(['class' => $multi->getElementConditionRuleType(), 'fieldUid' => $multi->uid]);
+        $options = (new ReflectionMethod($rule, 'options'))->invoke($rule);
+        $suite->same([['value' => 'editorial', 'label' => 'Editorial'], ['value' => 'gallery', 'label' => 'Gallery']], $options, 'The multi-choice condition picker did not offer the option set.');
+        $suite->same('Editorial, Gallery', $multi->previewPlaceholderHtml(null, null));
+        $suite->same('Editorial', $single->previewPlaceholderHtml(null, null));
+        $suite->same(['type' => 'array', 'items' => ['type' => 'string', 'enum' => ['editorial', 'gallery']]], $multi->getInputSchema());
+        $suite->same(['type' => 'string', 'enum' => ['editorial', 'gallery']], $single->getInputSchema());
+    } finally {
+        $settings->optionSets = $originalSets;
+    }
+});
 $suite->test('Published Twig examples render owned field values', function() use ($suite, $existing) {
     $choice = new VisualChoice(['options' => [['label' => 'Featured', 'value' => 'featured', 'description' => 'Lead story']]]);
     $multi = new VisualMultiChoice(['options' => [['label' => 'Analytics', 'value' => 'analytics']]]);
@@ -158,7 +184,7 @@ $suite->test('Published Twig examples render owned field values', function() use
             public function one(): object { return (object)['url' => '/example.jpg']; }
         },
     ]];
-    $pages = ['template-guides/using-field-values', 'developers/visual-option', 'developers/visual-options', 'developers/visual-surface', 'developers/position-data', 'developers/width-data', 'feature-tour/position'];
+    $pages = ['template-guides/using-field-values', 'reference/visual-option', 'reference/visual-options', 'reference/visual-surface', 'reference/position-data', 'reference/width-data', 'feature-tour/position'];
     $count = 0;
     foreach ($pages as $page) {
         preg_match_all('/```twig\n(.*?)```/s', file_get_contents(dirname(__DIR__) . '/docs/' . $page . '.md'), $matches);

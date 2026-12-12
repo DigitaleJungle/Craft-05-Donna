@@ -1412,7 +1412,9 @@ class Form extends Element implements FormInterface
             return null;
         }
 
-        if ($siteId !== null && $siteId !== $currentSiteId) {
+        // Action URLs have no site path, so on a site with a path prefix they run on the primary site. The form is still
+        // looked up on the site the page posted, so a token from that page matches the form's site instead.
+        if ($siteId !== null && $siteId !== $currentSiteId && $siteId !== (int)$this->siteId) {
             return null;
         }
 
@@ -3865,6 +3867,9 @@ class Form extends Element implements FormInterface
             return;
         }
 
+        // The render now shows this visitor's own page and answers, which a full-page cache would serve to everyone.
+        $this->_preventFullPageCaching();
+
         if ($draftState->currentPageId) {
             foreach ($this->getPages() as $page) {
                 if ((int)$page->id === (int)$draftState->currentPageId) {
@@ -4015,14 +4020,26 @@ class Form extends Element implements FormInterface
 
     private function _markStatefulResponseNoCache(): void
     {
-        $response = Craft::$app->getResponse();
-        $headers = $response->getHeaders();
+        $this->_preventFullPageCaching();
+
+        // Keep resume capabilities out of referrers without making native POST origins opaque.
+        Craft::$app->getResponse()->getHeaders()->set('Referrer-Policy', 'strict-origin');
+    }
+
+    private function _preventFullPageCaching(): void
+    {
+        $headers = Craft::$app->getResponse()->getHeaders();
 
         $headers->set('Cache-Control', 'private, no-store, no-cache, must-revalidate, max-age=0');
         $headers->set('Pragma', 'no-cache');
-        // Keep resume capabilities out of referrers without making native POST origins opaque.
-        $headers->set('Referrer-Policy', 'strict-origin');
         $headers->set('Expires', '0');
+
+        // Blitz stores pages whatever their headers say, so it has to be told directly.
+        $blitz = 'putyourlightson\blitz\Blitz';
+
+        if (class_exists($blitz) && $blitz::$plugin) {
+            $blitz::$plugin->generateCache->options->cachingEnabled = false;
+        }
     }
 
     private function _nextRenderSequence(): int

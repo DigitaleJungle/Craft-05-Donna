@@ -104,6 +104,18 @@ for (const engine of engines.split(',')) {
         await change('types[visual][appearance][size]', 'sm');
         assert.ok(await page.evaluate(() => { const $form = $('#settings-visual'); return $form.data('initialSerializedValue') !== $form.serialize(); }), 'A real settings edit was not detected');
     });
+    await test('option dialogs load lazy chunks from the asset folder', async (page) => {
+        const chunks = [];
+        page.on('request', (request) => { if (request.url().includes('/chunks/')) chunks.push(new URL(request.url()).pathname); });
+        await page.goto(new URL('settings.html', url).href);
+        await page.waitForFunction(() => document.querySelectorAll('[data-bb-kit-values]').length === 5);
+        const markdown = page.waitForResponse((response) => response.url().includes('/chunks/markdown-'));
+        await page.locator('#settings-visual [aria-label^="Actions for"]').first().click();
+        await page.getByText('Edit option…', { exact: true }).first().click();
+        await markdown;
+        await page.waitForLoadState('networkidle');
+        assert.deepEqual(chunks.filter((path) => !path.startsWith('/dist/chunks/')), [], 'Chunks were requested outside the asset folder');
+    });
     await test('settings previews keep a trial selection until defaults change', async (page) => {
         await page.goto(new URL('settings.html', url).href);
         await page.waitForFunction(() => $('#settings-visual .buttonbox-visual-settings').data('buttonboxSettings'));
@@ -124,6 +136,22 @@ for (const engine of engines.split(',')) {
         assert.equal(await page.locator('#settings-visual [data-bb-preview] .is-selected input').inputValue(), 'alpha', 'Restored selection was not styled');
         await serve('');
         assert.deepEqual(await checked(), [], 'A changed default did not replace the trial selection');
+    });
+    await test('visual option editor never keeps a disabled default', async (page) => {
+        await page.goto(new URL('settings.html', url).href);
+        await page.waitForFunction(() => $('#settings-visual .buttonbox-visual-settings').data('buttonboxSettings'));
+        const form = page.locator('#settings-visual');
+        // [default, disabled] for the fixture's disabled option.
+        const flags = () => page.evaluate(() => $('#settings-visual .buttonbox-visual-settings').data('buttonboxSettings').readRows().map((row) => [row.default, row.disabled])[2]);
+        // Plugin Kit's styled control covers the native checkbox.
+        await form.getByRole('checkbox', { name: 'Default, Disabled', exact: true }).check({ force: true });
+        assert.deepEqual(await flags(), [true, false], 'Choosing a disabled option as the default kept it disabled');
+        await form.getByRole('button', { name: 'Actions for Disabled', exact: true }).click();
+        // WebKit exposes every row's closed menu items, so match only the open menu's.
+        await page.getByRole('menuitem', { name: 'Edit option…' }).filter({ visible: true }).click();
+        await page.getByText('Disable this option').click();
+        await page.getByRole('button', { name: 'Done', exact: true }).click();
+        assert.deepEqual(await flags(), [false, true], 'Disabling the default option kept it as the default');
     });
     await test('optional single choices clear, and hover previews follow the pointer', async (page) => {
         const value = (name) => page.evaluate((key) => [...new FormData(document.querySelector('#fixture'))].filter(([field]) => field === key).map(([, entry]) => entry), name);
@@ -188,6 +216,85 @@ for (const engine of engines.split(',')) {
         assert.ok(second.left - first.right <= 0.5, 'Rating symbols have a gap between them');
         const seam = await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('.buttonbox-rating__option')), [(first.right + second.left) / 2, first.top + first.height / 2]);
         assert.ok(seam, 'The seam between symbols is outside every rating option');
+    });
+    await test('Position grids keep physical left and right in a right-to-left control panel', async (page) => {
+        await page.goto(new URL('rtl.html', url).href);
+        await page.evaluate(() => window.Craft.ButtonBoxReady);
+        const cell = (id, name) => page.locator(`#${id}`).getByRole('radio', { name, exact: true });
+        const left = async (id, name) => (await cell(id, name).locator('xpath=..').boundingBox()).x;
+        assert.ok(await left('rtlGrid', 'Top left') < await left('rtlGrid', 'Top right'), 'Top left is not on the left');
+        assert.ok(await left('rtlGrid', 'Bottom left') < await left('rtlGrid', 'Bottom center'), 'Bottom left is not on the left');
+        assert.ok(await left('rtlHorizontal', 'Left') < await left('rtlHorizontal', 'Right'), 'Left alignment is not on the left');
+        // Arrow keys follow the visible geometry.
+        await cell('rtlGrid', 'Center').press('ArrowRight');
+        assert.equal(await page.locator('#rtlGrid input:checked').getAttribute('value'), 'base64:Y2VudGVyLXJpZ2h0', 'ArrowRight did not select Center right');
+        assert.ok(await left('rtlGrid', 'Center right') > await left('rtlGrid', 'Center'), 'ArrowRight moved the selection left');
+        await cell('rtlHorizontal', 'Center').press('ArrowLeft');
+        assert.equal(await page.locator('#rtlHorizontal input:checked').getAttribute('value'), 'base64:bGVmdA==', 'ArrowLeft did not select Left');
+    });
+    await test('optional Positions clear unavailable values without a clear button', async (page) => {
+        await page.goto(new URL('unavailable.html', url).href);
+        await page.evaluate(() => window.Craft.ButtonBoxReady);
+        const value = (name) => page.evaluate((key) => [...new FormData(document.querySelector('#unavailable'))].filter(([field]) => field === key).map(([, entry]) => entry), `fields[nested][${name}]`);
+        const reset = async () => {
+            await page.getByRole('button', { name: 'Reset', exact: true }).click();
+            await settle(page);
+        };
+        const stored = 'base64:dG9wLXJpZ2h0';
+        const cell = page.locator('#disabledPosition .buttonbox-position__option.is-disabled');
+        assert.deepEqual(await value('disabledPosition'), [stored]);
+        // The cell is aria-disabled, so skip Playwright's enabled check; the click is still a real pointer click.
+        await cell.click({ force: true });
+        await settle(page);
+        assert.deepEqual(await value('disabledPosition'), [''], 'Choosing the disabled stored position again did not clear it');
+        assert.ok(await page.locator('#disabledPosition [data-position-invalid]').isHidden(), 'Cleared Position kept its unavailable warning');
+        assert.equal(await page.locator('#disabledPosition .is-selected').count(), 0, 'Cleared Position kept its selected cell');
+        await cell.click({ force: true });
+        assert.deepEqual(await value('disabledPosition'), [''], 'Clicking a cleared disabled position selected it again');
+        for (const key of ['Delete', 'Backspace', ' ']) {
+            await reset();
+            assert.deepEqual(await value('disabledPosition'), [stored], 'Reset lost the disabled stored position');
+            await cell.press(key);
+            assert.deepEqual(await value('disabledPosition'), [''], `${key} on the disabled stored position did not clear it`);
+        }
+        // A removed position has no cell, so Delete on any position clears it without selecting that position.
+        assert.deepEqual(await value('removedPosition'), ['base64:cmVtb3ZlZA==']);
+        await page.locator('#removedPosition').getByRole('radio', { name: 'Center', exact: true }).press('Delete');
+        assert.deepEqual(await value('removedPosition'), [''], 'Delete did not clear the removed position');
+        assert.ok(await page.locator('#removedPosition [data-position-invalid]').isHidden(), 'Cleared Position kept its unavailable warning');
+        // Once cleared, Delete on an unselected position changes nothing.
+        await page.locator('#removedPosition').getByRole('radio', { name: 'Center', exact: true }).press('Delete');
+        assert.deepEqual(await value('removedPosition'), ['']);
+        await reset();
+        assert.deepEqual(await value('removedPosition'), ['base64:cmVtb3ZlZA=='], 'Reset lost the removed position');
+        // After another position replaces it, Delete on a different position leaves that choice alone.
+        await page.locator('#removedPosition').getByRole('radio', { name: 'Top left', exact: true }).press('Space');
+        await page.locator('#removedPosition').getByRole('radio', { name: 'Center', exact: true }).press('Delete');
+        assert.deepEqual((await value('removedPosition')).at(-1), 'base64:dG9wLWxlZnQ=', 'Delete on an unselected position cleared the replacement');
+        // Width shares the fallback, so Delete on any width clears an unavailable width.
+        assert.deepEqual(await value('removedWidth'), ['base64:cmVtb3ZlZA==']);
+        await page.locator('#removedWidth').getByRole('radio', { name: '50%', exact: true }).press('Delete');
+        assert.deepEqual(await value('removedWidth'), [''], 'Delete did not clear the removed width');
+        assert.ok(await page.locator('#removedWidth [data-width-invalid]').isHidden(), 'Cleared Width kept its unavailable warning');
+        // A Rating above its maximum lights no symbols and warns until a rating replaces it or it is cleared.
+        const warning = page.locator('#overRating [data-rating-invalid]');
+        const lit = () => page.locator('#overRating .buttonbox-rating__option.is-selected').count();
+        assert.deepEqual(await value('overRating'), ['8']);
+        assert.ok(await warning.isVisible(), 'Out-of-range Rating showed no warning');
+        assert.equal(await lit(), 0, 'Out-of-range Rating lit its symbols');
+        await page.locator('#overRating').getByRole('radio', { name: '3 of 5', exact: true }).press('Space');
+        assert.equal((await value('overRating')).at(-1), '3', 'Choosing a rating did not replace the out-of-range value');
+        assert.ok(await warning.isHidden(), 'Replaced Rating kept its warning');
+        assert.equal(await lit(), 3);
+        await reset();
+        assert.deepEqual(await value('overRating'), ['8'], 'Reset lost the out-of-range Rating');
+        assert.ok(await warning.isVisible() && await lit() === 0, 'Reset did not restore the out-of-range Rating');
+        await page.locator('#overRating').getByRole('button', { name: 'Clear selection', exact: true }).click();
+        assert.deepEqual(await value('overRating'), [''], 'Clear did not clear the out-of-range Rating');
+        assert.ok(await warning.isHidden(), 'Cleared Rating kept its warning');
+        await reset();
+        await page.locator('#overRating').getByRole('radio', { name: '2 of 5', exact: true }).press('Delete');
+        assert.deepEqual(await value('overRating'), [''], 'Delete did not clear the out-of-range Rating');
     });
     await test('focus rings resolve without a customised Craft token', async (page) => {
         // Craft defines --focus-ring-color only when customised; the ring must still resolve to a colour.

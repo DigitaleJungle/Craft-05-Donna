@@ -2,6 +2,7 @@
 
 use craft\elements\Entry;
 use verbb\buttonbox\fields\Colours;
+use verbb\buttonbox\fields\data\MultiVisualOptionData;
 use verbb\buttonbox\fields\Position;
 use verbb\buttonbox\fields\Rating;
 use verbb\buttonbox\fields\VisualChoice;
@@ -30,6 +31,28 @@ foreach ([['one', 'removed'], ['removed'], ['0', 'removed', 'one']] as $values) 
         $suite->same(false, end($restored)->valid);
     });
 }
+$suite->test('Stored disabled choices stay on their configured option, and only removed values get a stand-in', function() use ($suite, $existing) {
+    $options = [['label' => 'Editorial', 'value' => 'editorial'], ['label' => 'Retired', 'value' => 'retired', 'disabled' => true, 'explanation' => 'Retired in 2026']];
+    $retired = 'base64:' . base64_encode('retired');
+    foreach ([
+        [new VisualChoice(['handle' => 'choice', 'presentation' => 'segmented', 'options' => $options]), 'retired', 'removed'],
+        [new VisualMultiChoice(['handle' => 'multi', 'presentation' => 'chip', 'options' => $options]), ['editorial', 'retired'], ['removed']],
+    ] as [$field, $raw, $removed]) {
+        $html = $field->getInputHtml($field->normalizeValue($raw, $existing), $existing);
+        $dom = new DOMDocument();
+        @$dom->loadHTML('<?xml encoding="UTF-8">' . $html);
+        $inputs = (new DOMXPath($dom))->query('//input[@value="' . $retired . '"]');
+        $suite->check(!str_contains($html, 'Unavailable:'), $field::class . ' showed a disabled choice as removed.');
+        $suite->same(1, $inputs->length, $field::class . ' duplicated the disabled choice.');
+        $suite->check($inputs->item(0)->hasAttribute('checked') && !$inputs->item(0)->hasAttribute('disabled'), $field::class . ' did not keep the stored disabled choice selected and submitted.');
+        $suite->check(str_contains($inputs->item(0)->parentNode->getAttribute('class'), 'is-invalid'), $field::class . ' did not flag the stored disabled choice.');
+        $suite->check(!$inputs->item(0)->parentNode->hasAttribute('aria-disabled'), $field::class . ' announced the stored disabled choice as disabled while it can be changed.');
+        $suite->check(str_contains($html, 'Retired in 2026'), $field::class . ' lost the unavailable reason.');
+        $static = $field->getStaticHtml($field->normalizeValue($raw, $existing), $existing);
+        $suite->check(!str_contains($static, 'Unavailable:') && !preg_match('/<input(?![^>]*\bdisabled\b)[^>]*buttonbox-visual__input/', $static), $field::class . ' static output became interactive.');
+        $suite->check(str_contains($field->getInputHtml($field->normalizeValue($removed, $existing), $existing), 'Unavailable: removed'), $field::class . ' lost the removed-value stand-in.');
+    }
+});
 $suite->test('Multi-choice retains Craft option order, deduplication and empty storage', function() use ($suite, $existing) {
     $field = new VisualMultiChoice(['options' => [['label' => 'One', 'value' => 'one'], ['label' => 'Two', 'value' => 'two']]]);
     $suite->same(['one', 'two', 'removed'], $field->serializeValue($field->normalizeValue(['two', 'one', 'one', 'removed', 'removed'], $existing), $existing));
@@ -62,6 +85,17 @@ $suite->test('Rating accepts integer identities and rejects out-of-range values'
     }
     $suite->same(-1, $field->normalizeValue('-1', $existing));
     $suite->same(6, $field->normalizeValue('6', $existing));
+});
+$suite->test('Editor rows with a blank angle save with the rendered default angle', function() use ($suite) {
+    $row = ['surfaceValue' => '#2563eb', 'surfaceSecondary' => '#db2777', 'surfaceAngle' => ''];
+    $field = new VisualChoice(['name' => 'Angles', 'handle' => 'angles', 'options' => [
+        ['label' => 'Split', 'value' => 'split', 'visualType' => 'split'] + $row,
+        ['label' => 'Gradient', 'value' => 'gradient', 'visualType' => 'gradient'] + $row,
+    ]]);
+    $suite->check($field->validate(['options']), 'Blank angles failed validation: ' . json_encode($field->getErrors()));
+    $options = $field->resolveOptions();
+    $suite->same(90, $options[0]['surface']['angle'] ?? null);
+    $suite->same(135, $options[1]['surface']['angle'] ?? null);
 });
 $suite->test('Element previews encode stored values and labels', function() use ($suite, $existing) {
     $payload = '<img src=x onerror=alert(1)>';
@@ -124,5 +158,93 @@ $suite->test('Option colours are normalised before validation', function() use (
         $field = new VisualChoice(['name' => 'Colour', 'handle' => 'colour', 'options' => [['label' => 'A', 'value' => 'a', 'color' => $color]]]);
         $suite->check(!$field->validate(['options']), 'Accepted invalid colour ' . $color);
     }
+});
+$suite->test('Rating rejects blank colours and still renders fields saved with one', function() use ($suite) {
+    foreach (['activeColor', 'inactiveColor'] as $attribute) {
+        $field = new Rating(['name' => 'Rating', 'handle' => 'rating', $attribute => '']);
+        $html = $field->getInputHtml(3, null);
+        $suite->check(str_contains($html, '--buttonbox-rating-active:#f4b638;--buttonbox-rating-inactive:#cdd8e4'), "Blank $attribute did not render the default colour.");
+        $suite->check(!$field->validate([$attribute]) && $field->hasErrors($attribute), "Blank $attribute accepted.");
+    }
+});
+$suite->test('Visual choices reject a disabled default and never preselect one', function() use ($suite) {
+    $options = [['label' => 'Alpha', 'value' => 'a'], ['label' => 'Bravo', 'value' => 'b', 'default' => '1', 'disabled' => '1']];
+    $selected = fn($value) => $value instanceof MultiVisualOptionData ? array_map(fn($option) => $option->value, iterator_to_array($value)) : $value->value;
+    foreach ([new VisualChoice(['options' => $options]), new VisualMultiChoice(['options' => $options])] as $field) {
+        $suite->check(!$field->validate(['options']) && $field->hasErrors('options'), $field::class . ' accepted a disabled default.');
+        $suite->same($field instanceof VisualMultiChoice ? [] : null, $selected($field->normalizeValue(null, null)), $field::class . ' preselected a disabled default.');
+        $field->options[1]['disabled'] = '';
+        $suite->check($field->validate(['options']), $field::class . ' rejected an enabled default.');
+        $suite->same($field instanceof VisualMultiChoice ? ['b'] : 'b', $selected($field->normalizeValue(null, null)), $field::class . ' lost an enabled default.');
+    }
+});
+$suite->test('Option set fields require a chosen set', function() use ($suite) {
+    foreach ([VisualChoice::class, VisualMultiChoice::class] as $class) {
+        foreach ([null, ''] as $projectSet) {
+            $field = new $class(['optionSource' => 'projectSet', 'projectSet' => $projectSet]);
+            $suite->check(!$field->validate(['projectSet']) && $field->hasErrors('projectSet'), $class . ' accepted an option set field without a set: ' . var_export($projectSet, true));
+        }
+        $suite->check((new $class(['optionSource' => 'local', 'projectSet' => null]))->validate(['projectSet']), $class . ' required a set for custom options.');
+    }
+});
+$suite->test('Option editor rows leave the mode unset for colour-only options', function() use ($suite) {
+    $field = new VisualChoice(['options' => [['label' => 'Slate', 'value' => 'slate', 'color' => '#64748b']]]);
+    preg_match('/data-config="([^"]*)"/', $field->getOptionEditorHtml(), $match);
+    $row = json_decode(html_entity_decode($match[1] ?? '', ENT_QUOTES | ENT_HTML5), true)['rows'][0] ?? [];
+    // The editor only reads `color` as a solid colour when the row has no mode.
+    $suite->same(null, $row['surfaceMode'] ?? null, 'Colour-only option reached the editor with a mode.');
+    $suite->same('#64748b', $row['surfaceValue'] ?? null);
+});
+$suite->test('Untouched unavailable single choices serialise to their initial delta value', function() use ($suite, $existing) {
+    $options = [['label' => 'Alpha', 'value' => 'alpha'], ['label' => 'Gamma', 'value' => 'gamma', 'disabled' => true, 'explanation' => 'Retired']];
+    $view = Craft::$app->getView();
+    foreach (['buttons', 'segmented', 'chip', 'dropdown'] as $presentation) {
+        foreach (['gamma', 'removed'] as $raw) {
+            $handle = 'delta' . ucfirst($presentation) . ucfirst($raw);
+            $field = new VisualChoice(['handle' => $handle, 'presentation' => $presentation, 'options' => $options]);
+            $view->setIsDeltaRegistrationActive(true);
+            try {
+                $html = $field->getInputHtml($field->normalizeValue($raw, $existing), $existing);
+            } finally {
+                $view->setIsDeltaRegistrationActive(false);
+            }
+            $dom = new DOMDocument();
+            @$dom->loadHTML('<?xml encoding="UTF-8">' . $html);
+            $posted = [];
+            foreach ((new DOMXPath($dom))->query('//input[@name="' . $handle . '"]') as $input) {
+                if (!$input->hasAttribute('disabled') && ($input->getAttribute('type') === 'hidden' || $input->hasAttribute('checked'))) {
+                    $posted[] = $input->getAttribute('value');
+                }
+            }
+            if (array_key_exists($handle, $view->getInitialDeltaValues())) {
+                // Craft compares an initial delta value with the params the form posts, so an untouched field must match it.
+                $suite->same([(string)$view->getInitialDeltaValues()[$handle]], $posted, "An untouched $presentation field holding '$raw' is posted as changed.");
+            } else {
+                // Without an initial value, Craft's baseline is the form itself, so it must still post the stored value.
+                $suite->same('base64:' . base64_encode($raw), end($posted), "An untouched $presentation field holding '$raw' no longer posts its stored value.");
+            }
+        }
+    }
+});
+$suite->test('Ratings above the maximum show as unavailable instead of full', function() use ($suite) {
+    $field = new Rating(['name' => 'Rating', 'handle' => 'rating', 'max' => 5]);
+    $dom = function(string $html) {
+        $dom = new DOMDocument();
+        @$dom->loadHTML('<?xml encoding="UTF-8">' . $html);
+        return new DOMXPath($dom);
+    };
+    foreach (['input' => $field->getInputHtml(8, null), 'static' => $field->getStaticHtml(8, new Entry())] as $mode => $html) {
+        $xpath = $dom($html);
+        $suite->check(str_contains($html, 'Unavailable: 8'), "The $mode Rating did not warn about a value above its maximum.");
+        $suite->same(0, $xpath->query('//*[contains(@class, "is-selected")]')->length, "The $mode Rating lit symbols for a value above its maximum.");
+    }
+    // Untouched, the stored value still submits so validation reports it rather than it being silently cleared.
+    $hidden = $dom($field->getInputHtml(8, null))->query('//input[@type="hidden"]')->item(0);
+    $suite->same('8', $hidden->getAttribute('value'));
+    $suite->same('8', $hidden->getAttribute('data-bb-fallback'));
+    $xpath = $dom($html = $field->getInputHtml(3, null));
+    $suite->check(!str_contains($html, 'Unavailable:'), 'An in-range Rating showed a warning.');
+    $suite->same(3, $xpath->query('//*[contains(@class, "is-selected")]')->length);
+    $suite->same('', $xpath->query('//input[@type="hidden"]')->item(0)->getAttribute('value'));
 });
 $suite->finish();
